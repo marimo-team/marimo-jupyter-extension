@@ -97,6 +97,7 @@ class TestConfigHandler:
             "no_sandbox": False,
             "sandbox": "pixi",
             "transport": "websocket",
+            "native_editor": False,
         }
 
     def test_reports_uv_backend(self):
@@ -104,6 +105,7 @@ class TestConfigHandler:
             "no_sandbox": False,
             "sandbox": "uv",
             "transport": "websocket",
+            "native_editor": False,
         }
 
     def test_reports_disabled_sandbox(self):
@@ -111,7 +113,25 @@ class TestConfigHandler:
             "no_sandbox": True,
             "sandbox": None,
             "transport": "websocket",
+            "native_editor": False,
         }
+
+    def test_reports_server_native_editor_setting(self):
+        from traitlets.config import Config
+
+        from marimo_jupyter_extension.handlers import ConfigHandler
+
+        config = Config()
+        config.MarimoProxyConfig.native_editor = True
+        server = SimpleNamespace(config=config, base_url="/user/test/")
+        handler = _make_handler(ConfigHandler)
+        with patch(
+            "marimo_jupyter_extension.config._running_server",
+            return_value=server,
+        ):
+            _run(handler, "get")
+
+        assert handler.finish.call_args.args[0]["native_editor"] is True
 
 
 class TestConvertHandler:

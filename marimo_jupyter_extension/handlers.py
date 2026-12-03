@@ -247,7 +247,7 @@ class ConfigHandler(JupyterHandler):
         """Return extension configuration.
 
         GET /marimo-tools/config
-        Response includes sandbox settings and the editor transport.
+        Response includes sandbox settings, transport, and editor selection.
 
         `no_sandbox` is kept for older frontends; it equals
         `sandbox is None`.
@@ -260,6 +260,7 @@ class ConfigHandler(JupyterHandler):
                 "no_sandbox": config.no_sandbox,
                 "sandbox": config.sandbox,
                 "transport": config.transport,
+                "native_editor": config.native_editor,
             }
         )
 

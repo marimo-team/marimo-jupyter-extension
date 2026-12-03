@@ -30,7 +30,10 @@ MARIMO_PATH=/path/to/marimo \
 node labextension/renderer/e2e.mjs
 ```
 
-Set `MARIMO_TRANSPORT=sse` to repeat the test using SSE. The script uses
+The test starts with the embedded editor as the server default, then restarts
+the disposable server with the native editor enabled in its configuration file.
+Set `MARIMO_TEST_SPAWNER_ARG=1` to pass the same setting as a JupyterHub
+spawner argument. Set `MARIMO_TRANSPORT=sse` to run over SSE. The script uses
 Playwright from the pinned checkout. Install its Chromium browser or set
 `PLAYWRIGHT_EXECUTABLE` to a local Chromium executable. All notebook files and
 server state created by the test live in a temporary directory.

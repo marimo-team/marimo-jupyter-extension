@@ -319,27 +319,11 @@ interface ProxyConfig {
   no_sandbox: boolean;
   /** Absent on servers predating the pixi backend; fall back to no_sandbox. */
   sandbox?: SandboxBackend;
+  native_editor?: boolean;
 }
 
-async function getSandboxBackend(): Promise<SandboxBackend> {
-  const settings = ServerConnection.makeSettings();
-  try {
-    const response = await ServerConnection.makeRequest(
-      `${settings.baseUrl}marimo-tools/config`,
-      { method: 'GET' },
-      settings,
-    );
-    if (response.ok) {
-      const config = (await response.json()) as ProxyConfig;
-      if (config.sandbox !== undefined) {
-        return config.sandbox;
-      }
-      return config.no_sandbox ? null : 'uv';
-    }
-  } catch {
-    // Sandbox mode is the default when configuration cannot be read.
-  }
-  return 'uv';
+function getProxyConfig(): Promise<ProxyConfig | undefined> {
+  return jupyterRequest<ProxyConfig>('config').catch(() => undefined);
 }
 
 /**
@@ -348,7 +332,10 @@ async function getSandboxBackend(): Promise<SandboxBackend> {
  * over either backend's per-notebook environment.
  */
 async function isSandboxDisabled(): Promise<boolean> {
-  return (await getSandboxBackend()) === null;
+  const config = await getProxyConfig();
+  return config?.sandbox === undefined
+    ? config?.no_sandbox === true
+    : config.sandbox === null;
 }
 
 /**
@@ -383,7 +370,10 @@ const plugin: JupyterFrontEndPlugin<void> = {
   ) => {
     const { commands, shell } = app;
     const marimoBaseUrl = getMarimoBaseUrl();
-    let nativeByDefault = false;
+    const config = await getProxyConfig();
+    const nativeByDefault =
+      config?.native_editor === true &&
+      !!(editors && rendermime && notebookFactory);
     const contents = app.serviceManager.contents;
     const refreshFiles = async () =>
       fileBrowserFactory.tracker.currentWidget?.model.refresh();
@@ -401,13 +391,10 @@ const plugin: JupyterFrontEndPlugin<void> = {
     /**
      * Open a file in the marimo editor via the document registry.
      */
-    async function openMarimoDocument(
-      filePath: string,
-      native = nativeByDefault,
-    ): Promise<void> {
+    async function openMarimoDocument(filePath: string): Promise<void> {
       await commands.execute(DOCUMENT_OPEN_COMMAND, {
         path: filePath,
-        factory: native ? NATIVE_FACTORY : FACTORY_NAME,
+        factory: nativeByDefault ? NATIVE_FACTORY : FACTORY_NAME,
       });
     }
 
@@ -524,7 +511,6 @@ const plugin: JupyterFrontEndPlugin<void> = {
       venv: string | undefined,
       autoName = false,
     ): Promise<void> {
-      const useNative = nativeByDefault;
       for (;;) {
         let filename = 'untitled_mo.py';
         if (!autoName) {
@@ -550,7 +536,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
 
         const path = cwd ? `${cwd}/${filename}` : filename;
         if (
-          !useNative &&
+          !nativeByDefault &&
           nativeTracker.find(
             (candidate) => candidate.context.path === contents.normalize(path),
           )
@@ -561,9 +547,9 @@ const plugin: JupyterFrontEndPlugin<void> = {
           );
           continue;
         }
-        const existingWidget = !useNative && getWidgetByFilePath(path);
+        const existingWidget = !nativeByDefault && getWidgetByFilePath(path);
         if (
-          !useNative &&
+          !nativeByDefault &&
           (await contents.get(path, { content: false }).catch(() => null))
         ) {
           const confirm = await showDialog({
@@ -600,7 +586,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
           body: JSON.stringify({
             path,
             venv,
-            newFile: useNative,
+            newFile: nativeByDefault,
             autoName,
           }),
         });
@@ -609,7 +595,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
           refreshWidgetByFilePath(path);
           shell.activateById(existingWidget.id);
         } else {
-          await openMarimoDocument(created.path, useNative);
+          await openMarimoDocument(created.path);
         }
         return;
       }
@@ -1024,7 +1010,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
     const widgetFactory = new MarimoWidgetFactory({
       name: FACTORY_NAME,
       fileTypes: ['marimo', 'python'],
-      defaultFor: ['marimo'],
+      defaultFor: nativeByDefault ? [] : ['marimo'],
     });
     app.docRegistry.addWidgetFactory(widgetFactory);
     const documentTracker = new WidgetTracker<MarimoDocWidget>({
@@ -1067,6 +1053,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
         refresh: refreshFiles,
       },
       new FileChanges(contents),
+      nativeByDefault,
     );
     app.docRegistry.addModelFactory(new NativeModelFactory());
     app.docRegistry.addWidgetFactory(nativeFactory);
@@ -1100,38 +1087,6 @@ const plugin: JupyterFrontEndPlugin<void> = {
       id: 'marimo:toggle-line-numbers',
       isEnabled: (widget) => widget instanceof NativeDocumentWidget,
     });
-
-    if (settingRegistry) {
-      const [settings, documentSettings] = await Promise.all([
-        settingRegistry.load(PLUGIN_ID),
-        settingRegistry
-          .load('@jupyterlab/docmanager-extension:plugin')
-          .catch(() => undefined),
-      ]);
-      const updateDefault = () => {
-        nativeByDefault = settings.get('nativeEditor').composite === true;
-        const viewers = documentSettings?.get('defaultViewers').composite;
-        if (
-          viewers &&
-          typeof viewers === 'object' &&
-          'marimo' in viewers &&
-          viewers.marimo
-        ) {
-          return; // Lab manages explicitly configured file viewers.
-        }
-        app.docRegistry.setDefaultWidgetFactory(
-          'marimo',
-          nativeByDefault ? NATIVE_FACTORY : undefined,
-        );
-      };
-      settings.changed.connect(updateDefault);
-      // Lab reapplies its file viewer defaults after restore and on any
-      // Document Manager settings change (including toggling autosave).
-      const afterViewerSettings = () => queueMicrotask(updateDefault);
-      documentSettings?.changed.connect(afterViewerSettings);
-      void app.restored.then(afterViewerSettings);
-      updateDefault();
-    }
   },
 };
 

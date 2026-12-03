@@ -2,14 +2,7 @@
   "title": "marimo Integration",
   "description": "Settings for the Marimo JupyterLab extension",
   "type": "object",
-  "properties": {
-    "nativeEditor": {
-      "type": "boolean",
-      "title": "native editor (beta)",
-      "description": "Open new marimo notebooks in JupyterLab’s native cell editor. Existing tabs keep their editor.",
-      "default": false
-    }
-  },
+  "properties": {},
   "additionalProperties": false,
   "jupyter.lab.shortcuts": [
     {

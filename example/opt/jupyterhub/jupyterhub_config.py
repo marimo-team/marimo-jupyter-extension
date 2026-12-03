@@ -33,6 +33,9 @@ c.SystemdSpawner.user_workingdir = "/opt/notebooks/{USERNAME}"
 # c.SystemdSpawner.mem_limit = "2G"
 # c.SystemdSpawner.cpu_limit = 1.0
 
+# Uncomment to open new marimo notebooks in the native JupyterLab editor (beta).
+# c.Spawner.args.append("--MarimoProxyConfig.native_editor=True")
+
 # =============================================================================
 # HTTP Proxy
 # =============================================================================

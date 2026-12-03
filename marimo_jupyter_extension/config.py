@@ -57,6 +57,7 @@ class MarimoProxyConfig(Configurable):
         c.MarimoProxyConfig.sandbox = "pixi"  # or "uv" (default), or None
         c.MarimoProxyConfig.timeout = 120
         c.MarimoProxyConfig.debug = True
+        c.MarimoProxyConfig.native_editor = True
     """
 
     marimo_path = Unicode(
@@ -180,6 +181,11 @@ class MarimoProxyConfig(Configurable):
         ),
     ).tag(config=True)
 
+    native_editor = Bool(
+        default_value=False,
+        help="Use the native JupyterLab editor (beta) by default.",
+    ).tag(config=True)
+
     default_file = Unicode(
         allow_none=True,
         help=(
@@ -279,6 +285,7 @@ class Config:
     transport: str = "websocket"
     default_file: str | None = None
     root_dir: str | None = None
+    native_editor: bool = False
 
     @property
     def no_sandbox(self) -> bool:
@@ -333,6 +340,7 @@ def get_config(traitlets_config: MarimoProxyConfig | None = None) -> Config:
         idle_timeout=cfg.idle_timeout,
         session_ttl=cfg.session_ttl,
         transport=cfg.transport,
+        native_editor=cfg.native_editor,
         default_file=cfg.default_file,
         root_dir=getattr(app, "root_dir", None),
     )

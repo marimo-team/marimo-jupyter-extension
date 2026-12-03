@@ -6,6 +6,7 @@ import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
+  appendFile,
   copyFile,
   mkdir,
   mkdtemp,
@@ -90,25 +91,6 @@ async function replaceCode(page, editor, code) {
   await page.keyboard.insertText(code);
 }
 
-async function setNativeEditor(page, enabled) {
-  await page.evaluate(() =>
-    window.jupyterapp.commands.execute('settingeditor:open', {
-      query: 'marimo Integration',
-    }),
-  );
-  const checkbox = page.getByRole('checkbox', {
-    name: /native editor \(beta\)/i,
-  });
-  await expect(checkbox).toBeChecked({ checked: !enabled });
-  await checkbox.setChecked(enabled);
-  await page.waitForFunction(
-    (enabled) =>
-      window.jupyterapp.docRegistry.defaultWidgetFactory('example_mo.py')
-        .name === (enabled ? 'marimo (native)' : 'marimo'),
-    enabled,
-  );
-}
-
 async function openDocument(page, path, factory) {
   const id = await page.evaluate(
     async (args) => {
@@ -154,8 +136,8 @@ const fixture = fileURLToPath(
 );
 
 try {
-  const preferenceFile = 'interface_mo.py';
-  for (const path of ['upstream_mo.py', preferenceFile, 'after_mo.py']) {
+  const interfaceFile = 'interface_mo.py';
+  for (const path of [interfaceFile, 'configured_mo.py']) {
     await writeFile(
       join(work, path),
       'import marimo\n\napp = marimo.App()\n\n@app.cell\ndef _():\n    return\n',
@@ -238,29 +220,37 @@ try {
     ].join('\n'),
   );
 
-  server = spawn(jupyterPython, ['-m', 'jupyterlab', '--config', config], {
-    cwd: work,
-    detached: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: {
-      ...process.env,
-      JUPYTER_CONFIG_DIR: join(work, 'jupyter'),
-      JUPYTER_DATA_DIR: join(work, 'data'),
-      JUPYTERLAB_SETTINGS_DIR: settings,
-      JUPYTER_RUNTIME_DIR: join(work, 'runtime'),
-      XDG_CACHE_HOME: join(work, 'cache'),
-      XDG_STATE_HOME: join(work, 'state'),
-      XDG_CONFIG_HOME: join(work, 'config'),
-    },
-  });
-  for (const stream of [server.stdout, server.stderr]) {
-    stream.on('data', (data) => {
-      serverLogs = (serverLogs + String(data)).slice(-30_000);
-    });
+  async function startServer(args = []) {
+    server = spawn(
+      jupyterPython,
+      ['-m', 'jupyterlab', '--config', config, ...args],
+      {
+        cwd: work,
+        detached: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: {
+          ...process.env,
+          JUPYTER_CONFIG_DIR: join(work, 'jupyter'),
+          JUPYTER_DATA_DIR: join(work, 'data'),
+          JUPYTERLAB_SETTINGS_DIR: settings,
+          JUPYTERLAB_WORKSPACES_DIR: join(work, 'workspaces'),
+          JUPYTER_RUNTIME_DIR: join(work, 'runtime'),
+          XDG_CACHE_HOME: join(work, 'cache'),
+          XDG_STATE_HOME: join(work, 'state'),
+          XDG_CONFIG_HOME: join(work, 'config'),
+        },
+      },
+    );
+    for (const stream of [server.stdout, server.stderr]) {
+      stream.on('data', (data) => {
+        serverLogs = (serverLogs + String(data)).slice(-30_000);
+      });
+    }
+    await waitForServer(server, `${origin}api/status`, token, () =>
+      redact(serverLogs),
+    );
   }
-  await waitForServer(server, `${origin}api/status`, token, () =>
-    redact(serverLogs),
-  );
+  await startServer();
 
   browser = await chromium.launch({
     ...(process.env.PLAYWRIGHT_EXECUTABLE
@@ -296,24 +286,15 @@ try {
     .locator('#App[data-connection-state="OPEN"]')
     .waitFor();
   const scratchId = await scratch.getAttribute('id');
-  const classic = await openDocument(page, 'upstream_mo.py');
+  const classic = await openDocument(page, interfaceFile);
   await classic
     .frameLocator('iframe')
     .locator('#App[data-connection-state="OPEN"]')
     .waitFor();
-  await setNativeEditor(page, true);
-  const beta = await openDocument(page, preferenceFile);
+  // Explicit Open With is available on a deployment using the classic default.
+  const beta = await openDocument(page, interfaceFile, 'marimo (native)');
   await expect(beta.locator('.jp-MarimoNative')).toBeVisible();
   await expect(classic.locator('iframe')).toHaveCount(1);
-  // Open With → marimo always selects the original editor, even during opt-in.
-  const explicitClassic = await openDocument(page, preferenceFile, 'marimo');
-  await expect(
-    explicitClassic.locator('.jp-MarimoWidget iframe'),
-  ).toBeVisible();
-  await setNativeEditor(page, false);
-  await expect(beta.locator('.jp-MarimoNative')).toHaveCount(1);
-  const defaultAgain = await openDocument(page, 'after_mo.py');
-  await expect(defaultAgain.locator('.jp-MarimoWidget iframe')).toBeVisible();
   // Lab persists workspace changes asynchronously after it reveals a tab.
   await expect
     .poll(() =>
@@ -327,8 +308,8 @@ try {
     )
     .toEqual(
       expect.arrayContaining([
-        `marimo-documents:${preferenceFile}`,
-        `marimo-native-documents:${preferenceFile}`,
+        `marimo-documents:${interfaceFile}`,
+        `marimo-native-documents:${interfaceFile}`,
       ]),
     );
   await page.reload();
@@ -349,12 +330,36 @@ try {
         )
       );
     },
-    { path: preferenceFile, scratchId },
+    { path: interfaceFile, scratchId },
     { timeout: 60_000 },
   );
-  await setNativeEditor(page, true);
+  // Change the server configuration as a deployment administrator would.
+  await page.goto('about:blank');
+  await stopServer(server);
+  if (process.env.MARIMO_TEST_SPAWNER_ARG === '1') {
+    // Same single-user server argument as c.Spawner.args in jupyterhub_config.py.
+    await startServer(['--MarimoProxyConfig.native_editor=True']);
+  } else {
+    await appendFile(config, '\nc.MarimoProxyConfig.native_editor = True\n');
+    await startServer();
+  }
+  await page.goto(`${origin}lab/workspaces/marimo-configured?token=${token}`);
+  await page.waitForFunction(() =>
+    window.jupyterapp?.isPluginActivated(
+      '@marimo-team/jupyter-extension:plugin',
+    ),
+  );
+  const configured = await openDocument(page, 'configured_mo.py');
+  await expect(configured.locator('.jp-MarimoNative')).toBeVisible();
+  const explicitClassic = await openDocument(
+    page,
+    'configured_mo.py',
+    'marimo',
+  );
+  await expect(
+    explicitClassic.locator('.jp-MarimoWidget iframe'),
+  ).toBeVisible();
   await page.goto(`${origin}lab/workspaces/marimo-launcher`);
-  // The persisted preference applies to the standard launcher in another workspace.
   await launcher.click();
   const launched = page
     .locator('.jp-NotebookPanel')
@@ -1037,7 +1042,7 @@ try {
   await writer.close();
 
   process.stdout.write(
-    'Passed classic marimo editing, scratch launch, native editor beta settings and restoration, inline App View, launcher keyboard authoring, notebook line numbers, reactive output, ordinary ipynb execution, two-way slider and editor handoff, native widgets, restart, Save, Save As, named launch, rename, autosave, and Python File Editor in JupyterLab.\n',
+    'Passed classic marimo editing, scratch launch, server-configured native editor selection and restoration, inline App View, launcher keyboard authoring, notebook line numbers, reactive output, ordinary ipynb execution, two-way slider and editor handoff, native widgets, restart, Save, Save As, named launch, rename, autosave, and Python File Editor in JupyterLab.\n',
   );
 } catch (error) {
   const lab = browser?.contexts()[0]?.pages()[0];

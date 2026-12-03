@@ -36,11 +36,27 @@ c.MarimoProxyConfig.sandbox = "pixi"
 ## Choose an editor
 
 By default, the launcher and `_mo.py` files open marimo’s own editor inside a
-JupyterLab tab. To use JupyterLab cells, keyboard shortcuts, and toolbars
-with marimo’s runtime, turn on **Settings → Settings Editor → marimo
-Integration → native editor (beta)**. Turn it off to use marimo’s own editor
-for future opens. The setting takes effect immediately. Existing tabs keep
-their interface, including when JupyterLab restores them after a reload.
+JupyterLab tab. Set `MarimoProxyConfig.native_editor` to `True` to open new
+tabs with JupyterLab cells, shortcuts, and toolbars backed by the marimo runtime.
+The default is `False`. JupyterLab restores existing tabs with the editor that
+opened them.
+
+On JupyterHub, add this line to `jupyterhub_config.py` to pass the option to
+each single-user server. Reload the Hub configuration and restart the user
+server to apply it.
+
+```python
+c.Spawner.args.append("--MarimoProxyConfig.native_editor=True")
+```
+
+For a standalone JupyterLab server, or a shared `jupyter_server_config.py`
+loaded by Hub user servers, set the trait directly and restart the server.
+
+```python
+c.MarimoProxyConfig.native_editor = True
+```
+
+For a single launch, run `jupyter lab --MarimoProxyConfig.native_editor=True`.
 
 To choose an interface for one file, right-click it in the file browser and
 select **Open With → marimo** or **Open With → marimo Native Editor (beta)**.
@@ -105,7 +121,7 @@ Before the 0.26.0 migration, browser tests also covered these deployments:
 
 ### Try the bird survey example
 
-Open [the bird survey notebook](../example/bird_report_mo.py) with **Open With → marimo Native Editor (beta)**.
+Open [the bird survey notebook](https://github.com/marimo-team/marimo-jupyter-extension/blob/main/example/bird_report_mo.py) with **Open With → marimo Native Editor (beta)**.
 The example uses pandas and includes all 24 fictional bird sightings in the file.
 
 In **Which birds make the field report?**, try the bird club editor’s proposal.

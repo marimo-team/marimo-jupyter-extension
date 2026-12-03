@@ -384,12 +384,14 @@ export class NativeDocumentFactory extends ABCWidgetFactory<NativeDocumentWidget
   constructor(
     private readonly services: EditorServices,
     private readonly fileChanges: FileChanges,
+    isDefault: boolean,
   ) {
     super({
       name: NATIVE_FACTORY,
       label: 'marimo Native Editor (beta)',
       modelName: MODEL_NAME,
       fileTypes: ['marimo', 'python'],
+      defaultFor: isDefault ? ['marimo'] : [],
       preferKernel: false,
       canStartKernel: false,
     });

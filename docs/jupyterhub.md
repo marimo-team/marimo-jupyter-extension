@@ -135,6 +135,14 @@ example:
 c.MarimoProxyConfig.transport = "sse"
 ```
 
+To use the native JupyterLab editor (beta) as the default for new marimo tabs,
+pass the option to the single-user servers from `jupyterhub_config.py`.
+The default editor is marimo’s embedded editor.
+
+```python
+c.Spawner.args.append("--MarimoProxyConfig.native_editor=True")
+```
+
 To give each notebook a conda environment, switch the sandbox backend to pixi.
 The spawned server needs `marimo>=0.26.0` and `pixi>=0.80`.
 
