@@ -201,7 +201,7 @@ importers:
         version: 4.6.6
       '@jupyterlab/rendermime':
         specifier: ^4.5.8
-        version: 4.5.10(react@18.3.1)
+        version: 4.6.6(react@18.3.1)
       '@jupyterlab/rendermime-interfaces':
         specifier: ^3.13.8
         version: 3.13.10
