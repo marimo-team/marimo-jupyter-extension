@@ -15,9 +15,10 @@ pip install 'marimo>=0.26.0' marimo-jupyter-extension
 ```
 
 Launch JupyterLab and click the marimo icon in the launcher. The default
-interface is marimo's own editor inside a JupyterLab tab. To make JupyterLab
-cells and toolbars the default for marimo notebooks, enable
-`MarimoProxyConfig.native_editor` in the [server configuration](configuration.md#choose-an-editor).
+interface is marimo's own editor inside a JupyterLab tab. The optional native
+editor uses the marimo host protocol to edit and run cells from JupyterLab.
+It is beta while the protocol’s editor-facing features evolve. To enable it, set
+`MarimoProxyConfig.native_editor` to `True` in the [server configuration](configuration.md#choose-an-editor).
 
 ## Features
 

@@ -36,10 +36,20 @@ c.MarimoProxyConfig.sandbox = "pixi"
 ## Choose an editor
 
 By default, the launcher and `_mo.py` files open marimo’s own editor inside a
-JupyterLab tab. Set `MarimoProxyConfig.native_editor` to `True` to open new
-tabs with JupyterLab cells, shortcuts, and toolbars backed by the marimo runtime.
-The default is `False`. JupyterLab restores existing tabs with the editor that
-opened them.
+JupyterLab tab. The optional native editor uses the **marimo host protocol**.
+JupyterLab sends cell edits and run requests to marimo. The host streams source
+changes and outputs back to connected editors, including outputs from cells
+that marimo reruns when a dependency changes.
+
+The native editor is **beta** because editor-facing parts of the protocol are
+still evolving. For example, the cell details panel uses the protocol’s
+experimental dependency analysis to show which names a cell defines and reads.
+Inline widgets use marimo’s editor APIs on the same session.
+[Host protocol](https://github.com/marimo-team/marimo/blob/36cee2261f84000f8a50617f93fc049d81af5cd8/protocols/host/README.md) · [Dependency analysis](https://github.com/marimo-team/marimo/blob/36cee2261f84000f8a50617f93fc049d81af5cd8/protocols/host/experimental/analysis/spec.md)
+
+Set `MarimoProxyConfig.native_editor` to `True` to make the native editor the
+default for new tabs. The setting defaults to `False`. JupyterLab restores each
+existing tab with the editor that opened it.
 
 On JupyterHub, add this line to `jupyterhub_config.py` to pass the option to
 each single-user server. Reload the Hub configuration and restart the user

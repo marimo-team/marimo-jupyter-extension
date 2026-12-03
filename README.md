@@ -35,8 +35,13 @@ uv pip install 'marimo[sandbox]>=0.26.0' marimo-jupyter-extension
 
 Launch JupyterLab and click the marimo icon in the launcher, or use the sidebar panel.
 The default interface is marimo's own editor, embedded in a JupyterLab tab.
-To use JupyterLab cells and toolbars with the marimo runtime, start a standalone
-server with `jupyter lab --MarimoProxyConfig.native_editor=True`. On JupyterHub,
+The optional native editor uses the **marimo host protocol** to send cell edits
+and run requests from JupyterLab to marimo and receive reactive outputs.
+The editor is **beta** because editor-facing parts of the protocol, including
+dependency analysis, are still evolving.
+
+To try it, start a standalone server with
+`jupyter lab --MarimoProxyConfig.native_editor=True`. On JupyterHub,
 set the default for user servers in [the Hub configuration](https://marimo-team.github.io/marimo-jupyter-extension/configuration/#choose-an-editor).
 
 ## Features
