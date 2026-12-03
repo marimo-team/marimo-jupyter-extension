@@ -105,7 +105,7 @@ class MarimoProxyConfig(Configurable):
         help=(
             "Sandbox backend for per-notebook environments from PEP 723 "
             "metadata. 'uv' is the default. 'pixi' creates conda script "
-            "environments and requires pixi>=0.80 and marimo>=0.25.0. "
+            "environments and requires pixi>=0.80 and marimo>=0.26.0. "
             "None disables sandboxing."
         ),
     ).tag(config=True)
@@ -278,6 +278,7 @@ class Config:
     session_ttl: int | None = None
     transport: str = "websocket"
     default_file: str | None = None
+    root_dir: str | None = None
 
     @property
     def no_sandbox(self) -> bool:
@@ -333,6 +334,7 @@ def get_config(traitlets_config: MarimoProxyConfig | None = None) -> Config:
         session_ttl=cfg.session_ttl,
         transport=cfg.transport,
         default_file=cfg.default_file,
+        root_dir=getattr(app, "root_dir", None),
     )
 
 

@@ -4,7 +4,20 @@
 # (used to prevent uv deadlock on package build)
 
 if command -v jupyter &> /dev/null; then
-  # jupyter is available in PATH, use it directly
+  if [[ "$1 $2" == "labextension build" && " $* " != *" --core-"* ]]; then
+    # Installed Lab releases include their own federation metadata.
+    core_path_with_metadata=$(python3 -c '
+from pathlib import Path
+import jupyterlab
+
+staging = Path(jupyterlab.__file__).parent / "staging"
+if (staging / "package.json").is_file():
+    print(staging)
+' 2>/dev/null)
+    if [[ -n "$core_path_with_metadata" ]]; then
+      set -- "$@" --core-path="$core_path_with_metadata"
+    fi
+  fi
   jupyter "$@"
 else
   # jupyter not found, use uv to run it

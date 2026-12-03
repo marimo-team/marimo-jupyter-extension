@@ -1,6 +1,6 @@
 {
   "$schema": "./labextension/node_modules/@biomejs/biome/configuration_schema.json",
-  "files": {},
+  "files": { "ignore": ["**/renderer/generated/**"] },
   "formatter": {
     "indentStyle": "space",
     "enabled": true,

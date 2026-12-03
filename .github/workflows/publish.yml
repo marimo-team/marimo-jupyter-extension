@@ -48,7 +48,7 @@ jobs:
           package_json_file: labextension/package.json
 
       - name: Install build tools
-        run: pip install build hatch hatch-jupyter-builder
+        run: pip install build hatch hatch-jupyter-builder "jupyterlab>=4,<5"
 
       - name: Build labextension
         run: |

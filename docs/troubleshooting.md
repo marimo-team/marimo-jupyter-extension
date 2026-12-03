@@ -88,14 +88,14 @@ spawner `PATH` or set:
 c.MarimoProxyConfig.pixi_path = "/opt/pixi/bin/pixi"
 ```
 
-### pixi backend: marimo exits with "No such option" or "Invalid value for '--sandbox'"
+### The extension requires marimo 0.26.0 or newer
 
-**Cause**: The installed marimo is older than 0.25.0 and rejects
-`--sandbox=pixi`.
+Both interfaces use the configured marimo executable. The native editor
+communicates with it through marimo’s 0.26.0 host protocol.
 
 **Solution**: Upgrade the configured marimo environment with
-`uv pip install --upgrade "marimo[sandbox]>=0.25.0"`, or set
-`c.MarimoProxyConfig.sandbox = "uv"`.
+`uv pip install --upgrade "marimo[sandbox]>=0.26.0"`, or configure
+`c.MarimoProxyConfig.uvx_path` to let uvx select a compatible version.
 
 ### pixi backend: "--sandbox=pixi requires a pixi with `pixi install --script` support"
 
@@ -172,16 +172,14 @@ Add it to `jupyterhub_config.py` (JupyterHub) or `jupyter_server_config.py`
 (standalone JupyterLab); or pass `--MarimoProxyConfig.transport=sse` as a CLI
 flag. The default is `websocket`, which is preferred wherever WebSockets work.
 
-> **Note**: SSE transport requires `marimo>=0.25.0`.
-
 ### Error: "No such option: --base-url"
 
 **Cause**: marimo version is too old.
 
-**Solution**: Upgrade to marimo 0.25.0 or newer:
+**Solution**: Upgrade to marimo 0.26.0 or newer:
 
 ```bash
-pip install 'marimo>=0.25.0'
+pip install 'marimo>=0.26.0'
 ```
 
 ### JupyterHub Issues

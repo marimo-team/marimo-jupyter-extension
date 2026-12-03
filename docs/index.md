@@ -11,10 +11,13 @@ On JupyterHub deployments, this leverages existing authentication and spawning i
 ## Quick Start
 
 ```bash
-pip install 'marimo>=0.25.0' marimo-jupyter-extension
+pip install 'marimo>=0.26.0' marimo-jupyter-extension
 ```
 
-Launch JupyterLab and click the marimo icon in the launcher.
+Launch JupyterLab and click the marimo icon in the launcher. The default
+interface is marimo's own editor inside a JupyterLab tab. To use JupyterLab
+cells with the marimo runtime, turn on **Settings → Settings Editor → marimo
+Integration → native editor (beta)**.
 
 ## Features
 
@@ -32,8 +35,8 @@ Launch JupyterLab and click the marimo icon in the launcher.
 
 | File Type | Double-click Behavior | "Open With" Menu |
 |-----------|----------------------|------------------|
-| `_mo.py`  | Opens in marimo      | marimo available |
-| `.py`     | Opens in standard editor | marimo available |
+| `_mo.py`  | Opens in the selected marimo interface | marimo, marimo Native Editor (beta) |
+| Other `.py` | Opens in the standard text editor | marimo, marimo Native Editor (beta) |
 
 ## Next Steps
 

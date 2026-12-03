@@ -1,0 +1,2 @@
+[marimo.server.asgi.middleware]
+jupyter = marimo_jupyter_host:middleware

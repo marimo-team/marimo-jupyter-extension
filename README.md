@@ -30,10 +30,13 @@
 ## Quick Start
 
 ```bash
-uv pip install 'marimo[sandbox]>=0.25.0' marimo-jupyter-extension
+uv pip install 'marimo[sandbox]>=0.26.0' marimo-jupyter-extension
 ```
 
 Launch JupyterLab and click the marimo icon in the launcher, or use the sidebar panel.
+The default interface is marimo's own editor, embedded in a JupyterLab tab.
+To use JupyterLab cells and toolbars with the marimo runtime, turn on
+**Settings → Settings Editor → marimo Integration → native editor (beta)**.
 
 ## Features
 
@@ -56,8 +59,8 @@ When creating a new notebook, select from available Python environments. The ext
 
 | File Type | Double-click Behavior | "Open With" Menu |
 |-----------|----------------------|------------------|
-| `_mo.py`  | Opens in marimo      | marimo available |
-| `.py`     | Opens in standard editor | marimo available |
+| `_mo.py`  | Opens in the selected marimo interface | marimo, marimo Native Editor (beta) |
+| Other `.py` | Opens in the standard text editor | marimo, marimo Native Editor (beta) |
 
 ### Context Menu Actions
 
@@ -77,7 +80,7 @@ See [Installation Guide](https://marimo-team.github.io/marimo-jupyter-extension/
 ### Single Environment
 
 ```bash
-uv pip install 'marimo[sandbox]>=0.25.0' marimo-jupyter-extension
+uv pip install 'marimo[sandbox]>=0.26.0' marimo-jupyter-extension
 ```
 
 ### Multiple Environments (JupyterHub)
@@ -99,7 +102,7 @@ c.MarimoProxyConfig.marimo_path = "/opt/bin/marimo"
 c.MarimoProxyConfig.uvx_path = "/usr/local/bin/uvx"
 
 # Sandbox backend: "uv" (default), "pixi", or None to disable sandboxing.
-# Pixi requires marimo>=0.25.0 and pixi>=0.80.
+# Pixi requires marimo>=0.26.0 and pixi>=0.80.
 c.MarimoProxyConfig.sandbox = "pixi"
 c.MarimoProxyConfig.pixi_path = "/opt/pixi/bin/pixi"  # if pixi is not on PATH
 
@@ -158,7 +161,7 @@ See [Troubleshooting Guide](https://marimo-team.github.io/marimo-jupyter-extensi
 | marimo icon missing | Install `marimo-jupyter-extension` in Jupyter's environment |
 | marimo fails to launch | Ensure marimo is in PATH or configure `MarimoProxyConfig.marimo_path` |
 | Modules not found | Install marimo in the same environment as your packages |
-| Sandbox features not working | Upgrade to `marimo[sandbox]>=0.25.0` |
+| Sandbox features not working | Upgrade to `marimo[sandbox]>=0.26.0` |
 | `pixi executable not found` | Install `pixi>=0.80` and add it to PATH or set `MarimoProxyConfig.pixi_path` |
 
 ## Community

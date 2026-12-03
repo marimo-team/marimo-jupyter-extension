@@ -5,24 +5,14 @@ from unittest.mock import patch
 
 import pytest
 
-from marimo_jupyter_extension.executable import (
-    MARIMO_VERSION,
-    PIXI_MARIMO_MIN_VERSION,
-)
+from marimo_jupyter_extension.executable import MARIMO_VERSION
 
 
 class TestGetMarimoCommand:
     """Test suite for get_marimo_command() function."""
 
-    @pytest.mark.parametrize(
-        ("sandbox", "minimum"),
-        [
-            ("uv", MARIMO_VERSION),
-            ("pixi", PIXI_MARIMO_MIN_VERSION),
-            (None, MARIMO_VERSION),
-        ],
-    )
-    def test_uvx_mode_with_uvx_path(self, clean_env, sandbox, minimum):
+    @pytest.mark.parametrize("sandbox", ["uv", "pixi", None])
+    def test_uvx_mode_with_uvx_path(self, clean_env, sandbox):
         """Select a marimo version that supports the sandbox backend."""
         from marimo_jupyter_extension.config import Config
         from marimo_jupyter_extension.executable import get_marimo_command
@@ -36,7 +26,10 @@ class TestGetMarimoCommand:
         )
         result = get_marimo_command(config)
 
-        assert result == ["/usr/local/bin/uvx", f"marimo[sandbox]>={minimum}"]
+        assert result == [
+            "/usr/local/bin/uvx",
+            f"marimo[sandbox]>={MARIMO_VERSION}",
+        ]
 
     def test_explicit_marimo_path(self, clean_env):
         """When marimo_path is set, should return [marimo_path]."""

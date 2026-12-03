@@ -13,6 +13,7 @@
     "name": "Marimo Team"
   },
   "files": [
+    "renderer/generated/*.{mjs,d.mts}",
     "lib/**/*.{d.ts,eot,gif,html,jpg,js,js.map,json,png,svg,woff2,ttf}",
     "style/**/*.{css,js,eot,gif,html,jpg,json,png,svg,woff2,ttf}"
   ],
@@ -23,17 +24,18 @@
     "url": "https://github.com/marimo-team/marimo-jupyter-extension.git"
   },
   "scripts": {
-    "build": "npm run build:lib && npm run build:labextension:dev",
-    "build:prod": "npm run clean && npm run build:lib:prod && npm run build:labextension",
+    "build": "npm run build:lib && npm run build:labextension:dev && node renderer/build.mjs",
+    "build:prod": "npm run clean && npm run build:lib:prod && npm run build:labextension && node renderer/build.mjs",
     "build:labextension": "scripts/jupyter labextension build .",
     "build:labextension:dev": "scripts/jupyter labextension build --development True .",
-    "build:lib": "tsc --sourceMap",
-    "build:lib:prod": "tsc",
+    "build:editor": "node renderer/build-editor.mjs",
+    "build:lib": "npm run build:editor && tsc --sourceMap",
+    "build:lib:prod": "npm run build:editor && tsc",
     "clean": "npm run clean:lib && npm run clean:labextension",
     "clean:lib": "rimraf lib tsconfig.tsbuildinfo",
     "clean:labextension": "rimraf ../marimo_jupyter_extension/labextension",
     "watch": "run-p watch:src watch:labextension",
-    "watch:src": "tsc -w --sourceMap",
+    "watch:src": "npm run build:editor && tsc -w --sourceMap",
     "watch:labextension": "scripts/jupyter labextension watch .",
     "lint": "run-s2 lint:biome lint:eslint",
     "lint:biome": "biome lint --config-path .. --diagnostic-level=warn --write .",
@@ -41,24 +43,34 @@
     "lint:check": "biome lint --config-path .. --diagnostic-level=warn . && eslint src",
     "format": "biome format --config-path .. --write .",
     "format:check": "biome format --config-path .. .",
-    "test": "vitest run",
-    "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "test": "npm run build:editor && vitest run",
+    "test:watch": "npm run build:editor && vitest",
+    "typecheck": "npm run build:editor && tsc --noEmit"
   },
   "dependencies": {
     "@jupyterlab/application": "^4.5.6",
     "@jupyterlab/apputils": "^4.6.6",
+    "@jupyterlab/cells": "^4.5.8",
+    "@jupyterlab/codeeditor": "^4.5.8",
     "@jupyterlab/coreutils": "^6.5.6",
     "@jupyterlab/docregistry": "^4.5.6",
     "@jupyterlab/filebrowser": "^4.5.6",
     "@jupyterlab/launcher": "^4.5.6",
+    "@jupyterlab/mainmenu": "^4.5.8",
+    "@jupyterlab/nbformat": "^4.5.8",
+    "@jupyterlab/notebook": "^4.5.8",
+    "@jupyterlab/rendermime": "^4.5.8",
+    "@jupyterlab/rendermime-interfaces": "^3.13.8",
     "@jupyterlab/services": "^7.5.6",
+    "@jupyterlab/settingregistry": "^4.5.8",
     "@jupyterlab/ui-components": "^4.5.6",
     "@lumino/commands": "^2.3.3",
     "@lumino/coreutils": "^2.2.2",
     "@lumino/messaging": "^2.0.4",
     "@lumino/signaling": "^2.1.5",
-    "@lumino/widgets": "^2.7.5"
+    "@lumino/widgets": "^2.7.5",
+    "jotai": "2.20.3",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "1.9.4",

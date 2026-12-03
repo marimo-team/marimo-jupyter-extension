@@ -93,13 +93,25 @@ class TestConfigHandler:
 
     def test_reports_pixi_backend(self):
         """The frontend needs the backend name, plus no_sandbox for compat."""
-        assert self._get("pixi") == {"no_sandbox": False, "sandbox": "pixi"}
+        assert self._get("pixi") == {
+            "no_sandbox": False,
+            "sandbox": "pixi",
+            "transport": "websocket",
+        }
 
     def test_reports_uv_backend(self):
-        assert self._get("uv") == {"no_sandbox": False, "sandbox": "uv"}
+        assert self._get("uv") == {
+            "no_sandbox": False,
+            "sandbox": "uv",
+            "transport": "websocket",
+        }
 
     def test_reports_disabled_sandbox(self):
-        assert self._get(None) == {"no_sandbox": True, "sandbox": None}
+        assert self._get(None) == {
+            "no_sandbox": True,
+            "sandbox": None,
+            "transport": "websocket",
+        }
 
 
 class TestConvertHandler:
@@ -995,20 +1007,23 @@ class TestCreateStubHandler:
     """
 
     def _build(self, body, settings=None, root_dir=None):
+        from jupyter_server.auth.authorizer import AllowAllAuthorizer
         from jupyter_server.services.contents.filemanager import (
             FileContentsManager,
         )
 
         from marimo_jupyter_extension.handlers import CreateStubHandler
 
-        settings = dict(settings or {})
+        settings = {"authorizer": AllowAllAuthorizer(), **(settings or {})}
         if root_dir is not None:
             settings["contents_manager"] = FileContentsManager(
                 root_dir=root_dir
             )
         app = SimpleNamespace(settings=settings)
         handler = _make_handler(CreateStubHandler, application=app)
-        handler.request = SimpleNamespace(body=json.dumps(body).encode())
+        handler.request = SimpleNamespace(
+            method="POST", body=json.dumps(body).encode()
+        )
         return handler
 
     def test_writes_default_boilerplate_when_no_template(self):
@@ -1025,7 +1040,42 @@ class TestCreateStubHandler:
             assert "import marimo" in content
             assert "__generated_with" in content
             assert 'app = marimo.App(width="medium")' in content
+            assert "@app.cell" not in content
             assert 'if __name__ == "__main__":' in content
+
+    def test_native_launcher_picks_unique_names_and_keeps_existing_files(
+        self, tmp_path
+    ):
+        source = tmp_path / "untitled_mo.py"
+        source.write_text("my existing notebook")
+        request = {"path": source.name, "autoName": True, "newFile": True}
+        first, second = (
+            self._build(request, root_dir=str(tmp_path)) for _ in range(2)
+        )
+
+        async def launch():
+            await asyncio.gather(first.post(), second.post())
+
+        asyncio.run(launch())
+        paths = {
+            handler.finish.call_args.args[0]["path"]
+            for handler in (first, second)
+        }
+        assert paths == {"untitled1_mo.py", "untitled2_mo.py"}
+        assert all(
+            "@app.cell" in (tmp_path / path).read_text() for path in paths
+        )
+        assert source.read_text() == "my existing notebook"
+
+    def test_explicit_native_name_preserves_existing_file(self, tmp_path):
+        source = tmp_path / "my_mo.py"
+        source.write_text("original")
+        handler = self._build(
+            {"path": source.name, "newFile": True}, root_dir=str(tmp_path)
+        )
+        _run(handler, "post")
+        handler.set_status.assert_called_once_with(409)
+        assert source.read_text() == "original"
 
     def test_uses_cached_template_verbatim(self):
         from marimo_jupyter_extension.handlers import _DEFAULT_FILE_SETTING
@@ -1081,15 +1131,19 @@ class TestCreateStubHandler:
             assert '"0.0.0-template"' in content
             assert "9.9.9" not in content
 
-    def test_pep723_header_prepended_to_cached_template(self):
+    @pytest.mark.parametrize("new_file", [False, True])
+    def test_pep723_header_prepended_to_cached_template(self, new_file):
         from marimo_jupyter_extension.handlers import _DEFAULT_FILE_SETTING
 
         template = "import marimo\napp = marimo.App()\n"
         with tempfile.TemporaryDirectory() as tmpdir:
-            stub_path = Path(tmpdir) / "out.py"
+            folder = Path(tmpdir) / "survey"
+            folder.mkdir()
+            stub_path = folder / "out.py"
             handler = self._build(
                 {
-                    "path": "out.py",
+                    "path": "survey/out.py",
+                    "newFile": new_file,
                     "venv": "/srv/envs/proj",
                 },
                 settings={_DEFAULT_FILE_SETTING: template},

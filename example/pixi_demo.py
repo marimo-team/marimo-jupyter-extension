@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11,<3.14"
-# dependencies = ["marimo>=0.25.0"]
+# dependencies = ["marimo>=0.26.0"]
 # [tool.pixi.workspace]
 # channels = ["conda-forge"]
 # [tool.pixi.dependencies]

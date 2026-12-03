@@ -6,23 +6,33 @@ import {
 import {
   Clipboard,
   Dialog,
+  ICommandPalette,
   InputDialog,
   Notification,
   WidgetTracker,
   showDialog,
   showErrorMessage,
 } from '@jupyterlab/apputils';
+import { IEditorServices } from '@jupyterlab/codeeditor';
 import { PageConfig } from '@jupyterlab/coreutils';
 import { IFileBrowserFactory } from '@jupyterlab/filebrowser';
 import { ILauncher } from '@jupyterlab/launcher';
+import { IMainMenu } from '@jupyterlab/mainmenu';
+import {
+  INotebookWidgetFactory,
+  type NotebookWidgetFactory,
+} from '@jupyterlab/notebook';
+import { IRenderMimeRegistry } from '@jupyterlab/rendermime';
 import { KernelSpecAPI, ServerConnection } from '@jupyterlab/services';
+import { ISettingRegistry } from '@jupyterlab/settingregistry';
+import { registerNotebookCommands } from './native/commands';
 
 import { runIcon } from '@jupyterlab/ui-components';
 import {
-  isMarkdownFile,
-  isPythonFile,
-  isNotebookFile,
   isMarimoFile,
+  isMarkdownFile,
+  isNotebookFile,
+  isPythonFile,
   marimoFileType,
 } from './file-types';
 import {
@@ -32,22 +42,31 @@ import {
   marimoIconUrl,
 } from './icons';
 import {
+  type MarimoScratchWidget,
   createMarimoWidget,
   disconnectWidgetByFilePath,
   getWidgetByFilePath,
   getWidgetByInitializationId,
-  type MarimoScratchWidget,
   refreshWidgetByFilePath,
 } from './iframe-widget';
 import {
-  createMarimoSessionId,
-  fetchRunningSessions,
-  fetchRestorableScratchSessions,
-  getScratchInitializationId,
+  FileChanges,
+  NATIVE_FACTORY,
+  NativeDocumentFactory,
+  NativeDocumentWidget,
+  NativeModelFactory,
+  jupyterRequest,
+} from './native/document';
+import {
   OPEN_RUNNING_SESSION_COMMAND,
+  type RunningSession,
+  buildMarimoUrl,
+  createMarimoSessionId,
+  fetchRestorableScratchSessions,
+  fetchRunningSessions,
+  getScratchInitializationId,
   resolveScratchSession,
   takeOverScratchSession,
-  type RunningSession,
 } from './scratch-notebook';
 import { MarimoSidebar } from './sidebar';
 import {
@@ -78,6 +97,7 @@ const CommandIDs = {
  * Used both to open marimo notebooks and to reopen them on layout restore.
  */
 const DOCUMENT_OPEN_COMMAND = 'docmanager:open';
+const PLUGIN_ID = '@marimo-team/jupyter-extension:plugin';
 
 /**
  * Get the base URL for the Marimo proxy.
@@ -335,19 +355,41 @@ async function isSandboxDisabled(): Promise<boolean> {
  * The main plugin that provides marimo integration.
  */
 const plugin: JupyterFrontEndPlugin<void> = {
-  id: '@marimo-team/jupyter-extension:plugin',
+  id: PLUGIN_ID,
   description: 'JupyterLab extension for marimo notebook integration',
   autoStart: true,
   requires: [IFileBrowserFactory],
-  optional: [ILauncher, ILayoutRestorer],
-  activate: (
+  optional: [
+    IEditorServices,
+    IRenderMimeRegistry,
+    INotebookWidgetFactory,
+    ILauncher,
+    ILayoutRestorer,
+    ICommandPalette,
+    IMainMenu,
+    ISettingRegistry,
+  ],
+  activate: async (
     app: JupyterFrontEnd,
     fileBrowserFactory: IFileBrowserFactory,
+    editors: IEditorServices | null,
+    rendermime: IRenderMimeRegistry | null,
+    notebookFactory: NotebookWidgetFactory.IFactory | null,
     launcher: ILauncher | null,
     restorer: ILayoutRestorer | null,
+    palette: ICommandPalette | null,
+    mainMenu: IMainMenu | null,
+    settingRegistry: ISettingRegistry | null,
   ) => {
     const { commands, shell } = app;
     const marimoBaseUrl = getMarimoBaseUrl();
+    let nativeByDefault = false;
+    const contents = app.serviceManager.contents;
+    const refreshFiles = async () =>
+      fileBrowserFactory.tracker.currentWidget?.model.refresh();
+    const nativeTracker = new WidgetTracker<NativeDocumentWidget>({
+      namespace: 'marimo-native-documents',
+    });
     const scratchTracker = new WidgetTracker<MarimoScratchWidget>({
       namespace: 'marimo-scratch-notebooks',
     });
@@ -359,10 +401,13 @@ const plugin: JupyterFrontEndPlugin<void> = {
     /**
      * Open a file in the marimo editor via the document registry.
      */
-    async function openMarimoDocument(filePath: string): Promise<void> {
+    async function openMarimoDocument(
+      filePath: string,
+      native = nativeByDefault,
+    ): Promise<void> {
       await commands.execute(DOCUMENT_OPEN_COMMAND, {
         path: filePath,
-        factory: FACTORY_NAME,
+        factory: native ? NATIVE_FACTORY : FACTORY_NAME,
       });
     }
 
@@ -437,9 +482,10 @@ const plugin: JupyterFrontEndPlugin<void> = {
         }
 
         if (session.initializationId.startsWith('__new__')) {
-          const existing = getWidgetByInitializationId(
-            session.initializationId,
-          );
+          const existing =
+            scratchTracker.find(
+              (widget) => widget.initializationId === session.initializationId,
+            ) ?? getWidgetByInitializationId(session.initializationId);
           if (existing) {
             shell.activateById(existing.id);
             return existing;
@@ -473,61 +519,54 @@ const plugin: JupyterFrontEndPlugin<void> = {
       });
     }
 
-    // Shared helper: prompt for filename and create a notebook stub in the given directory
     async function createNotebookAt(
       cwd: string,
       venv: string | undefined,
+      autoName = false,
     ): Promise<void> {
-      const browser = fileBrowserFactory.tracker.currentWidget;
-      const contentsManager = app.serviceManager.contents;
-      let done = false;
-      while (!done) {
-        const nameResult = await InputDialog.getText({
-          title: 'New marimo Notebook',
-          label: 'Notebook name:',
-          text: '',
-        });
-        if (!nameResult.button.accept) {
-          return;
+      const useNative = nativeByDefault;
+      for (;;) {
+        let filename = 'untitled_mo.py';
+        if (!autoName) {
+          const result = await InputDialog.getText({
+            title: 'New marimo Notebook',
+            label: 'Notebook name:',
+          });
+          if (!result.button.accept) {
+            return;
+          }
+          filename = (result.value ?? '').trim().replace(/[ -]/g, '_');
+          if (!filename || isMarkdownFile(filename)) {
+            await showErrorMessage(
+              'Invalid filename',
+              'Enter a Python notebook name.',
+            );
+            continue;
+          }
+          if (!filename.endsWith('.py')) {
+            filename += '.py';
+          }
         }
 
-        let filename = (nameResult.value ?? '').trim();
-        if (!filename) {
+        const path = cwd ? `${cwd}/${filename}` : filename;
+        if (
+          !useNative &&
+          nativeTracker.find(
+            (candidate) => candidate.context.path === contents.normalize(path),
+          )
+        ) {
           await showErrorMessage(
-            'Invalid Filename',
-            'Please enter a notebook name.',
+            'Notebook is open in the native editor',
+            `Choose another name, or close the native tab before replacing “${filename}”.`,
           );
           continue;
         }
-
-        filename = filename.replace(/[ -]/g, '_');
-        if (isMarkdownFile(filename)) {
-          await showErrorMessage(
-            'Unsupported Filename',
-            'Markdown notebooks are not supported. Use a .py filename.',
-          );
-          continue;
-        }
-        if (!filename.endsWith('.py')) {
-          filename += '.py';
-        }
-
-        const filePath = cwd ? `${cwd}/${filename}` : filename;
-
-        let fileExists = false;
-        try {
-          await contentsManager.get(filePath, { content: false });
-          fileExists = true;
-        } catch {
-          // File doesn't exist - good to proceed
-        }
-
-        const existingWidget = fileExists
-          ? getWidgetByFilePath(filePath)
-          : null;
-
-        if (fileExists) {
-          const confirmResult = await showDialog({
+        const existingWidget = !useNative && getWidgetByFilePath(path);
+        if (
+          !useNative &&
+          (await contents.get(path, { content: false }).catch(() => null))
+        ) {
+          const confirm = await showDialog({
             title: 'File Exists',
             body: `"${filename}" already exists. Overwrite?`,
             buttons: [
@@ -535,63 +574,44 @@ const plugin: JupyterFrontEndPlugin<void> = {
               Dialog.warnButton({ label: 'Overwrite' }),
             ],
           });
-          if (!confirmResult.button.accept) {
+          if (!confirm.button.accept) {
             continue;
           }
-
           if (existingWidget) {
-            try {
-              const sessionsResponse = await fetch(
-                `${marimoBaseUrl}api/home/running_notebooks`,
-                { method: 'POST', credentials: 'same-origin' },
-              );
-              if (sessionsResponse.ok) {
-                const data = (await sessionsResponse.json()) as {
-                  files?: { sessionId: string; path: string }[];
-                };
-                const session = data.files?.find((s) => s.path === filePath);
-                if (session) {
-                  await fetch(`${marimoBaseUrl}api/home/shutdown_session`, {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ sessionId: session.sessionId }),
-                  });
-                }
-              }
-            } catch {
-              // Continue even if shutdown fails
+            const sessions = await fetchRunningSessions(marimoBaseUrl).catch(
+              () => [],
+            );
+            const session = sessions.find(
+              (candidate) => candidate.path === path,
+            );
+            if (session) {
+              await fetch(`${marimoBaseUrl}api/home/shutdown_session`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sessionId: session.sessionId }),
+              });
             }
           }
         }
 
-        const settings = ServerConnection.makeSettings();
-        const response = await ServerConnection.makeRequest(
-          `${settings.baseUrl}marimo-tools/create-stub`,
-          { method: 'POST', body: JSON.stringify({ path: filePath, venv }) },
-          settings,
-        );
-        const result = (await response.json()) as {
-          success: boolean;
-          error?: string;
-        };
-        if (!response.ok || !result.success) {
-          throw new Error(result.error ?? 'Failed to create notebook');
-        }
-
-        if (browser) {
-          await browser.model.refresh();
-        }
-
+        const created = await jupyterRequest<{ path: string }>('create-stub', {
+          method: 'POST',
+          body: JSON.stringify({
+            path,
+            venv,
+            newFile: useNative,
+            autoName,
+          }),
+        });
+        await refreshFiles();
         if (existingWidget) {
-          refreshWidgetByFilePath(filePath);
+          refreshWidgetByFilePath(path);
           shell.activateById(existingWidget.id);
-          done = true;
-          continue;
+        } else {
+          await openMarimoDocument(created.path, useNative);
         }
-
-        await openMarimoDocument(filePath);
-        done = true;
+        return;
       }
     }
 
@@ -687,34 +707,30 @@ const plugin: JupyterFrontEndPlugin<void> = {
       caption: 'Create a new marimo notebook',
       execute: async () => {
         try {
-          const browser = fileBrowserFactory.tracker.currentWidget;
-          const cwd = browser?.model.path || '';
-
-          // If navigated into a subdirectory, prompt for name so file lands there
-          if (await isSandboxDisabled()) {
-            if (cwd) {
-              await createNotebookAt(cwd, undefined);
-            } else {
-              await openScratchNotebook();
+          const cwd =
+            fileBrowserFactory.tracker.currentWidget?.model.path || '';
+          let venv: string | undefined;
+          if (!(await isSandboxDisabled())) {
+            const selection = await selectPythonEnvironment();
+            if (!selection.accepted) {
+              return;
             }
-            return;
+            venv = selection.venv;
           }
-
-          const selection = await selectPythonEnvironment();
-          if (!selection.accepted) {
-            return;
-          }
-
-          // If Default selected and at root, open marimo directly
-          if (!selection.venv && !cwd) {
+          if (!nativeByDefault && !cwd && !venv) {
             await openScratchNotebook();
-            return;
+          } else {
+            await createNotebookAt(cwd, venv, !cwd && !venv);
           }
-
-          await createNotebookAt(cwd, selection.venv);
-        } catch {
-          // Fall back to opening marimo directly on any error
-          await openScratchNotebook();
+        } catch (error) {
+          if (nativeByDefault) {
+            await showErrorMessage(
+              'Could not create marimo notebook',
+              String(error),
+            );
+          } else {
+            await openScratchNotebook();
+          }
         }
       },
     });
@@ -743,8 +759,11 @@ const plugin: JupyterFrontEndPlugin<void> = {
           }
 
           await createNotebookAt(cwd, venv);
-        } catch {
-          showErrorMessage('Error', 'Failed to create notebook in folder');
+        } catch (error) {
+          await showErrorMessage(
+            'Could not create marimo notebook',
+            String(error),
+          );
         }
       },
     });
@@ -763,7 +782,11 @@ const plugin: JupyterFrontEndPlugin<void> = {
           return;
         }
         const widget = getWidgetByFilePath(filePath);
+        const nativeWidget = nativeTracker.find(
+          (candidate) => candidate.context.path === filePath,
+        );
         let widgetDisconnected = false;
+        let nativeDisconnected = false;
 
         try {
           if (await isSandboxDisabled()) {
@@ -813,6 +836,24 @@ const plugin: JupyterFrontEndPlugin<void> = {
             }
           }
 
+          if (nativeWidget) {
+            const { readOnly, document } = nativeWidget.binding.session.state;
+            if (
+              readOnly &&
+              document &&
+              document.etag !== document.saved_etag
+            ) {
+              throw new Error(
+                'Save the notebook in the editor with control before changing its environment.',
+              );
+            }
+            if (!readOnly) {
+              await nativeWidget.context.save();
+            }
+            nativeWidget.binding.session.disconnect();
+            nativeDisconnected = true;
+          }
+
           const settings = ServerConnection.makeSettings();
           const response = await ServerConnection.makeRequest(
             `${settings.baseUrl}marimo-tools/set-venv`,
@@ -854,7 +895,16 @@ const plugin: JupyterFrontEndPlugin<void> = {
           if (widget) {
             refreshWidgetByFilePath(filePath);
             widgetDisconnected = false;
-            shell.activateById(widget.id);
+            if (!nativeWidget) {
+              shell.activateById(widget.id);
+            }
+          }
+          if (nativeWidget) {
+            await nativeWidget.binding.reopenAfterEnvironmentChange();
+            nativeDisconnected = false;
+            if (!widget) {
+              shell.activateById(nativeWidget.id);
+            }
           }
           Notification.success(
             `Python environment changed to ${selection.displayName}`,
@@ -862,6 +912,9 @@ const plugin: JupyterFrontEndPlugin<void> = {
         } catch (error) {
           if (widgetDisconnected) {
             refreshWidgetByFilePath(filePath);
+          }
+          if (nativeDisconnected) {
+            nativeWidget?.binding.session.start();
           }
           await showErrorMessage(
             'Failed to change Python environment',
@@ -896,27 +949,12 @@ const plugin: JupyterFrontEndPlugin<void> = {
           return;
         }
 
-        // Extract proxy name from marimoBaseUrl (e.g., '/user/foo/marimo/' → 'marimo')
-        const proxyName =
-          marimoBaseUrl.split('/').filter(Boolean).pop() || 'marimo';
-
-        // Detect JupyterHub vs standalone JupyterLab
         const hubPrefix = PageConfig.getOption('hubPrefix');
-        let appUrl: string;
-
-        if (hubPrefix) {
-          // JupyterHub: use /user-redirect/ for cross-user sharing
-          appUrl = `${window.location.origin}${hubPrefix}user-redirect/${proxyName}/?file=${encodeURIComponent(filePath)}&show-chrome=false&view-as=present`;
-        } else {
-          // Standalone JupyterLab: use marimo base URL directly
-          // marimoBaseUrl may be absolute (http://...) or relative (/marimo/)
-          const baseUrl = marimoBaseUrl.startsWith('http')
-            ? marimoBaseUrl
-            : `${window.location.origin}${marimoBaseUrl}`;
-          appUrl = `${baseUrl}?file=${encodeURIComponent(filePath)}&show-chrome=false&view-as=present`;
-        }
-
-        Clipboard.copyToSystem(appUrl);
+        const base = hubPrefix
+          ? `${hubPrefix}user-redirect/marimo/`
+          : marimoBaseUrl;
+        const appUrl = buildMarimoUrl(base, filePath, { present: true });
+        Clipboard.copyToSystem(new URL(appUrl, window.location.origin).href);
         Notification.success('App link copied to clipboard');
       },
     });
@@ -977,34 +1015,24 @@ const plugin: JupyterFrontEndPlugin<void> = {
       });
     }
 
-    // Create and add sidebar panel
     const sidebar = new MarimoSidebar(commands);
     shell.add(sidebar, 'left', { rank: 200 });
-
-    // Restore sidebar state if restorer available
     if (restorer) {
       restorer.add(sidebar, 'marimo-sidebar');
     }
 
-    // Register widget factory for Marimo files and "Open With" menu for Python files
     const widgetFactory = new MarimoWidgetFactory({
       name: FACTORY_NAME,
       fileTypes: ['marimo', 'python'],
-      defaultFor: ['marimo'], // Default for _mo.py files, "Open With" for .py files
+      defaultFor: ['marimo'],
     });
     app.docRegistry.addWidgetFactory(widgetFactory);
-
-    // Track the tabs the factory opens. Without a tracker registered with the
-    // layout restorer, JupyterLab has no record of these widgets and drops
-    // them on reload, while .ipynb tabs (whose plugin does register one) come
-    // back.
     const documentTracker = new WidgetTracker<MarimoDocWidget>({
       namespace: 'marimo-documents',
     });
     widgetFactory.widgetCreated.connect((_factory, widget) => {
       void documentTracker.add(widget);
     });
-
     if (restorer) {
       void restorer.restore(documentTracker, {
         command: DOCUMENT_OPEN_COMMAND,
@@ -1014,6 +1042,95 @@ const plugin: JupyterFrontEndPlugin<void> = {
         }),
         name: (widget) => widget.context.path,
       });
+    }
+
+    if (!editors || !rendermime || !notebookFactory) {
+      return;
+    }
+    const nativeFactory = new NativeDocumentFactory(
+      {
+        baseUrl: marimoBaseUrl,
+        editors,
+        notebookFactory,
+        notebookSettings: settingRegistry
+          ?.load('@jupyterlab/notebook-extension:tracker')
+          .catch(() => undefined),
+        isCurrent: (content) =>
+          shell.currentWidget?.node.contains(content.node) ?? false,
+        rendermime,
+        contents,
+        open: (path) =>
+          commands.execute(DOCUMENT_OPEN_COMMAND, {
+            path,
+            factory: NATIVE_FACTORY,
+          }),
+        refresh: refreshFiles,
+      },
+      new FileChanges(contents),
+    );
+    app.docRegistry.addModelFactory(new NativeModelFactory());
+    app.docRegistry.addWidgetFactory(nativeFactory);
+    nativeFactory.widgetCreated.connect((_factory, widget) => {
+      void nativeTracker.add(widget);
+      widget.context.pathChanged.connect(() => {
+        if (!widget.isDisposed) {
+          void nativeTracker.save(widget);
+        }
+      });
+    });
+    if (restorer) {
+      void restorer.restore(nativeTracker, {
+        command: DOCUMENT_OPEN_COMMAND,
+        args: (widget) => ({
+          path: widget.context.path,
+          factory: nativeFactory.name,
+        }),
+        name: (widget) => widget.context.path,
+      });
+    }
+
+    const currentNotebook = () => {
+      const active = shell.currentWidget;
+      return active instanceof NativeDocumentWidget
+        ? active.content
+        : undefined;
+    };
+    registerNotebookCommands(app, currentNotebook, palette);
+    mainMenu?.viewMenu.editorViewers.toggleLineNumbers.add({
+      id: 'marimo:toggle-line-numbers',
+      isEnabled: (widget) => widget instanceof NativeDocumentWidget,
+    });
+
+    if (settingRegistry) {
+      const [settings, documentSettings] = await Promise.all([
+        settingRegistry.load(PLUGIN_ID),
+        settingRegistry
+          .load('@jupyterlab/docmanager-extension:plugin')
+          .catch(() => undefined),
+      ]);
+      const updateDefault = () => {
+        nativeByDefault = settings.get('nativeEditor').composite === true;
+        const viewers = documentSettings?.get('defaultViewers').composite;
+        if (
+          viewers &&
+          typeof viewers === 'object' &&
+          'marimo' in viewers &&
+          viewers.marimo
+        ) {
+          return; // Lab manages explicitly configured file viewers.
+        }
+        app.docRegistry.setDefaultWidgetFactory(
+          'marimo',
+          nativeByDefault ? NATIVE_FACTORY : undefined,
+        );
+      };
+      settings.changed.connect(updateDefault);
+      // Lab reapplies its file viewer defaults after restore and on any
+      // Document Manager settings change (including toggling autosave).
+      const afterViewerSettings = () => queueMicrotask(updateDefault);
+      documentSettings?.changed.connect(afterViewerSettings);
+      void app.restored.then(afterViewerSettings);
+      updateDefault();
     }
   },
 };

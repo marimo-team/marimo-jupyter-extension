@@ -1,0 +1,5 @@
+Metadata-Version: 2.1
+Name: marimo-jupyter-host
+Version: 1.0
+Summary: Live notebook operations for the JupyterLab marimo extension
+

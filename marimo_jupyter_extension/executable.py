@@ -6,9 +6,8 @@ from pathlib import Path
 
 from .config import Config
 
-# Minimum marimo version for uv or disabled sandboxing.
-MARIMO_VERSION = "0.25.0"
-PIXI_MARIMO_MIN_VERSION = "0.25.0"
+# First release with the host protocol used by the native client.
+MARIMO_VERSION = "0.26.0"
 
 COMMON_LOCATIONS = [
     "~/.local/bin/marimo",
@@ -42,12 +41,7 @@ def get_marimo_command(config: Config) -> list[str]:
     """
     # uvx mode (opt-in via explicit uvx_path)
     if config.uvx_path:
-        version = (
-            PIXI_MARIMO_MIN_VERSION
-            if config.sandbox == "pixi"
-            else MARIMO_VERSION
-        )
-        return [config.uvx_path, f"marimo[sandbox]>={version}"]
+        return [config.uvx_path, f"marimo[sandbox]>={MARIMO_VERSION}"]
 
     # Explicit marimo path
     if config.marimo_path:

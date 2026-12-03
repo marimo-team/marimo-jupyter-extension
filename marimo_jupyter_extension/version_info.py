@@ -6,7 +6,7 @@ from functools import cache
 from packaging.version import InvalidVersion, Version
 
 from .config import get_config
-from .executable import PIXI_MARIMO_MIN_VERSION, get_marimo_command
+from .executable import MARIMO_VERSION, get_marimo_command
 
 
 def get_marimo_version() -> str | None:
@@ -34,23 +34,21 @@ def _get_command_version(command: tuple[str, ...]) -> str | None:
         return None
 
 
-def check_pixi_marimo_version(command: list[str]) -> None:
-    """Reject marimo versions that do not support Pixi sandboxing."""
+def check_marimo_version(command: list[str]) -> None:
+    """Require the protocol implemented by the JupyterLab client."""
     version = _get_command_version(tuple(command))
     try:
-        if version is not None and Version(version) >= Version(
-            PIXI_MARIMO_MIN_VERSION
-        ):
+        if version is not None and Version(version) >= Version(MARIMO_VERSION):
             return
     except InvalidVersion:
         pass
 
     raise RuntimeError(
-        f"Pixi sandboxing requires marimo>={PIXI_MARIMO_MIN_VERSION}.\n"
+        f"The Jupyter extension requires marimo>={MARIMO_VERSION}.\n"
         f"Detected {version or 'an unknown version'} at {command[0]!r}.\n"
         "Upgrade marimo in the Python environment that provides this "
         "executable:\n"
         '  uv pip install --upgrade "marimo[sandbox]>='
-        f'{PIXI_MARIMO_MIN_VERSION}"\n'
+        f'{MARIMO_VERSION}"\n'
         "Or configure MarimoProxyConfig.uvx_path to use the uvx executable."
     )

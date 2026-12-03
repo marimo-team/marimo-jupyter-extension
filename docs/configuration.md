@@ -33,6 +33,115 @@ Create or edit `jupyter_server_config.py` in that directory using the same trait
 c.MarimoProxyConfig.sandbox = "pixi"
 ```
 
+## Choose an editor
+
+By default, the launcher and `_mo.py` files open marimo’s own editor inside a
+JupyterLab tab. To use JupyterLab cells, keyboard shortcuts, and toolbars
+with marimo’s runtime, turn on **Settings → Settings Editor → marimo
+Integration → native editor (beta)**. Turn it off to use marimo’s own editor
+for future opens. The setting takes effect immediately. Existing tabs keep
+their interface, including when JupyterLab restores them after a reload.
+
+To choose an interface for one file, right-click it in the file browser and
+select **Open With → marimo** or **Open With → marimo Native Editor (beta)**.
+Other `.py` files still open in JupyterLab’s text editor when double-clicked.
+An explicit `marimo` entry in JupyterLab’s **Document Manager → Default
+Viewers** takes precedence for file-browser opens.
+Both marimo interfaces use the configured marimo server and transport.
+
+### Using the native editor
+
+With the beta enabled, the launcher creates a Python file as soon as the notebook opens. At the
+Jupyter root with the default environment it chooses `untitled_mo.py`,
+then `untitled1_mo.py` and so on. In a folder or with a specific environment,
+it asks for the filename. JupyterLab restores the named tab on reload.
+
+The editor uses JupyterLab’s notebook selection and edit modes. **Enter** edits
+the selected cell and **Esc** returns to command mode. **Shift+Enter** runs the
+selection through marimo and advances, creating a cell at the end. **Ctrl+Enter**
+or **Cmd+Enter** runs in place. In command mode, use **A** or **B** to insert
+above or below, **D D** to delete, and **X**, **C**, or **V** to cut, copy, or
+paste cells. Search for `marimo` in JupyterLab’s Keyboard Shortcuts settings to
+customize these bindings.
+
+The toolbar shows runtime activity. The cell's left edge marks running cells,
+edits, outdated results, and errors. **Show Cell Dependencies** on the active
+cell toolbar gives the status, definitions, and references.
+
+Choose **Show App View** in the notebook toolbar or the **View** menu.
+The same JupyterLab tab shows marimo’s presentation with the notebook’s
+live outputs and widgets. Choose **Back to Editor** to return to the cells.
+If some cells haven’t run, the editor with control can choose **Run All**
+from the App View toolbar. Opening the view honors marimo’s startup settings.
+Both views share the running session, so widget changes carry across the switch.
+
+Use **View → Show Line Numbers** or press **Shift+L** in command mode to
+toggle source line numbers for the current tab. To show them by default,
+enable **lineNumbers** under **Settings → Settings Editor → Notebook →
+Code Cell Configuration**. Line numbering starts at 1 in each cell.
+
+To follow a JupyterLab notebook in marimo’s own interface, open the same
+server’s `marimo/?file=<URL-encoded Jupyter path>&kiosk=true` in another tab.
+The two views share the runtime. Moving a slider in either tab updates the
+slider and dependent outputs in both. Each editor sends source changes to the
+host as you type. Save writes the notebook to disk. Run refreshes its outputs. For a cell containing only
+`mo.md(...)`, the standalone reader shows the last rendered Markdown.
+To move code editing to marimo, open the same URL
+without `kiosk=true` and choose **Take over**. Choose **Take over** in
+JupyterLab to edit there again. For a marimo development
+checkout, build its standalone frontend from the same commit as the Python
+host with `make fe`.
+
+The installed extension wheel was tested with marimo 0.26.0 and JupyterLab
+4.5.8 on a standalone
+Jupyter Server under `/user/test/`, over both WebSocket and SSE. These tests
+covered notebook launches, widget interactions, editor takeover and
+source sync, save and restoration, and ordinary Jupyter notebooks.
+
+Before the 0.26.0 migration, browser tests also covered these deployments:
+
+- Standalone Jupyter Server 2.21.1 with JupyterLab 4.5.8 and 4.6.6.
+- JupyterHub 5.5.5 with JupyterLab 4.5.8 on the user server.
+
+### Try the bird survey example
+
+Open [the bird survey notebook](../example/bird_report_mo.py) with **Open With → marimo Native Editor (beta)**.
+The example uses pandas and includes all 24 fictional bird sightings in the file.
+
+In **Which birds make the field report?**, try the bird club editor’s proposal.
+Move **Minimum flock size** from **1** to **10**. The report shrinks from all six
+species to two. Four sightings qualify, accounting for 51 of the 148 birds counted.
+
+Under **Check the field notes**, choose **Marsh**, then **Mallard**. Select both
+rows to count **27 birds** across two mornings (12 on November 1 and 15 on
+November 3). Move the slider back to **1** to see the two smaller flocks as well.
+
+The browser checks below used JupyterLab 4.5.8 over WebSocket and 4.6.6 over
+SSE, each under `/user/test/` with the development host used before 0.26.0.
+
+| Interaction | Observed in the native JupyterLab editor |
+| --- | --- |
+| Linked filters | Choosing Marsh reduces 24 sightings to eight and narrows the species menu. Choosing Mallard leaves four sightings. Raising the minimum to 10 leaves two. |
+| Paging and sorting | The next page shows the next four records. Sorting by Birds works in both directions. Each editor keeps its own page and sort order. |
+| Table selection | Selecting the two Mallard rows updates the summary from 12 to 27 birds. Deselecting the first row leaves 15. |
+| Standalone observer (4.5.8, WebSocket) | Changing Habitat and Minimum flock size in JupyterLab moves the corresponding controls in standalone. Selecting two sightings checks the same rows and updates the bird total in both editors. |
+| Download CSV | **Broken in JupyterLab.** The browser saves JupyterLab HTML as `sightings_table.csv` because the download resolves under `lab/tree/@file/`. Open the same notebook in standalone marimo and use **Export → Download CSV** there. That download used `marimo/@file/` and contained the header and all 24 unfiltered rows. |
+
+The selection-driven summary follows the pattern in the marimo gallery’s
+[Altair Reactive Plots](https://marimo.io/gallery/l/altair-reactive-plots).
+
+### Upstream marimo follow-up: unsent draft after takeover
+
+Type in a Python cell in standalone marimo, then choose **Take over** in
+JupyterLab before standalone sends the pending edit. Edit and save the same cell
+in JupyterLab. The original standalone tab can still show its own unsent draft.
+To see the host-confirmed source, open the notebook in a fresh standalone tab
+and leave the original tab open to retain the draft.
+
+The upstream fix belongs in marimo’s standalone editor. On losing editing
+control, it should display the host-confirmed source and keep the private draft
+available for recovery when the user takes over again.
+
 ## Traitlets Configuration (JupyterHub)
 
 For JupyterHub deployments, configure the extension in `jupyterhub_config.py`:
@@ -135,8 +244,7 @@ notebook's PEP 723 header. The proxy passes it to `marimo edit`:
 | `"pixi"` | `--sandbox=pixi` | conda script environment from `[tool.pixi]` tables, with PyPI packages layered by uv |
 | `None` | *(none)* | the interpreter marimo itself runs in |
 
-The uv spelling stays a bare `--sandbox` so `marimo>=0.23.14` releases keep
-working; newer marimo normalizes it to `--sandbox=uv`.
+A bare `--sandbox` selects the uv backend.
 
 ### Using pixi
 
@@ -147,21 +255,18 @@ guide for the notebook side.
 
 **Requirements**
 
-> **Warning:** Upgrade to `marimo>=0.25.0` before selecting `sandbox = "pixi"`.
-> Older releases reject `--sandbox=pixi`.
-
-- `marimo>=0.25.0`.
+- `marimo>=0.26.0`.
 - `pixi>=0.80`, which adds `pixi install --script`. marimo probes for it at
   startup and fails otherwise.
 - Network access to conda-forge (or a mirror configured in pixi's global
   config) from the spawned server.
 
-With `uvx_path`, the extension requests `marimo[sandbox]>=0.25.0` for Pixi so
+With `uvx_path`, the extension requests `marimo[sandbox]>=0.26.0` for Pixi so
 uvx cannot reuse an older installed version. With `marimo_path` or PATH
 discovery, upgrade marimo in that environment:
 
 ```bash
-uv pip install --upgrade "marimo[sandbox]>=0.25.0"
+uv pip install --upgrade "marimo[sandbox]>=0.26.0"
 ```
 
 **Install pixi where the spawned server can see it**

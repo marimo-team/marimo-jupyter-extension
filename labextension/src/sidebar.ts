@@ -6,9 +6,9 @@ import { Widget } from '@lumino/widgets';
 import { marimoIcon } from './icons';
 import { updateWidgetTitles } from './iframe-widget';
 import {
-  fetchRunningSessions,
   OPEN_RUNNING_SESSION_COMMAND,
   type RunningSession,
+  fetchRunningSessions,
 } from './scratch-notebook';
 
 const SIDEBAR_CLASS = 'jp-MarimoSidebar';
@@ -48,7 +48,6 @@ export class MarimoSidebar extends Widget {
   private _statusText: HTMLElement | null = null;
   private _serverControlsContainer: HTMLElement | null = null;
   private _startServerContainer: HTMLElement | null = null;
-  private _hasAutoStarted = false;
   private _refreshInFlight = false;
 
   constructor(commands: CommandRegistry) {
@@ -120,14 +119,6 @@ export class MarimoSidebar extends Widget {
     this._refreshInFlight = true;
     try {
       const state = await this._resolveServerState();
-
-      // Auto-start marimo on first load. /marimo-tools/health never
-      // spawns, so we kick the proxy via /marimo/health below.
-      if (state === 'stopped' && !this._hasAutoStarted) {
-        this._hasAutoStarted = true;
-        this._startServer();
-        return;
-      }
 
       this._updateServerStatus(state);
       if (state === 'running') {
