@@ -37,9 +37,7 @@ HARDCODED_OPTIONS: set[str] = {
 
 # Mapped to MarimoProxyConfig traitlets in config.py — user-configurable.
 EXPOSED_OPTIONS: set[str] = {
-    # config: sandbox. Bare `--sandbox` for uv (marimo<=0.23 compatible),
-    # `--sandbox=pixi` for pixi; marimo>=0.24 renders it as
-    # `--sandbox [uv|pixi]`, which the flag regex still reduces to `--sandbox`.
+    # config: sandbox. A bare `--sandbox` selects uv and `--sandbox=pixi` selects pixi.
     "--sandbox",
     "--no-sandbox",  # config: sandbox = None (legacy alias: no_sandbox)
     "--host",  # config: host (auto-detected localhost)

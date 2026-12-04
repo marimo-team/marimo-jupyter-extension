@@ -10,6 +10,7 @@ export interface RunningSession {
 export const OPEN_RUNNING_SESSION_COMMAND = 'marimo:open-running-session';
 
 export interface MarimoUrlOptions {
+  present?: boolean;
   sessionId?: string;
   kiosk?: boolean;
 }
@@ -25,7 +26,7 @@ export function createMarimoSessionId(
   return `s_${suffix}`;
 }
 
-/** Build the iframe URL for a file or scratch notebook. */
+/** Build a marimo URL for a file or scratch notebook. */
 export function buildMarimoUrl(
   baseUrl: string,
   fileKey: string,
@@ -37,6 +38,10 @@ export function buildMarimoUrl(
   }
   if (options.kiosk) {
     params.set('kiosk', 'true');
+  }
+  if (options.present) {
+    params.set('show-chrome', 'false');
+    params.set('view-as', 'present');
   }
   return `${baseUrl}?${params.toString()}`;
 }

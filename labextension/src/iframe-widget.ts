@@ -209,6 +209,7 @@ export function createMarimoIFrame(
     initId?: string;
     sessionId?: string;
     kiosk?: boolean;
+    present?: boolean;
   } = {},
 ): MarimoIFrameResult {
   const iframe = new IFrame({
@@ -225,6 +226,7 @@ export function createMarimoIFrame(
   const url = buildMarimoUrl(baseUrl, options.filePath ?? initId ?? '', {
     sessionId: options.sessionId,
     kiosk: options.kiosk,
+    present: options.present,
   });
 
   iframe.url = url;

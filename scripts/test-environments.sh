@@ -128,7 +128,7 @@ ${BOLD}Testing:${NC}
   6. Press Ctrl+C to exit and cleanup
 
 With --sandbox pixi, install pixi>=0.80 first.
-The script installs marimo>=0.25.0 and opens a directory containing pixi_demo.py.
+The script installs marimo>=0.26.0 and opens a directory containing pixi_demo.py.
 Open that notebook with marimo and use "Default (no venv)" to test its conda dependencies.
 
 EOF
@@ -710,7 +710,7 @@ PYEOF
   if [[ "$SANDBOX" == "pixi" ]]; then
     uv venv "$TEST_ENV_DIR/marimo" || return 1
     uv pip install --python "$TEST_ENV_DIR/marimo/bin/python" \
-      "marimo[sandbox]>=0.25.0" || return 1
+      "marimo[sandbox]>=0.26.0" || return 1
     mkdir -p "$TEST_ENV_DIR/notebooks"
     cp "$(dirname "${BASH_SOURCE[0]}")/../example/pixi_demo.py" \
       "$TEST_ENV_DIR/notebooks/pixi_demo.py" || return 1

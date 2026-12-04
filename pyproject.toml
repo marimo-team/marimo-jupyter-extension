@@ -71,7 +71,7 @@ exclude = [".github", "*.gif"]
 artifacts = ["marimo_jupyter_extension/labextension"]
 
 [tool.hatch.build.targets.wheel]
-artifacts = ["marimo_jupyter_extension/labextension"]
+exclude = ["/marimo_jupyter_extension/labextension"]
 
 [tool.hatch.build.targets.wheel.shared-data]
 "marimo_jupyter_extension/labextension" = "share/jupyter/labextensions/@marimo-team/jupyter-extension"
@@ -84,8 +84,12 @@ build-function = "hatch_jupyter_builder.npm_builder"
 ensured-targets = [
     "marimo_jupyter_extension/labextension/static/style.js",
     "marimo_jupyter_extension/labextension/package.json",
+    "marimo_jupyter_extension/labextension/static/marimo-renderer/renderer.js",
 ]
-skip-if-exists = ["marimo_jupyter_extension/labextension/static/style.js"]
+skip-if-exists = [
+    "marimo_jupyter_extension/labextension/static/style.js",
+    "marimo_jupyter_extension/labextension/static/marimo-renderer/renderer.js",
+]
 
 [tool.hatch.build.hooks.jupyter-builder.build-kwargs]
 path = "labextension"

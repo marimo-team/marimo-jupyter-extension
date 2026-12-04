@@ -93,13 +93,45 @@ class TestConfigHandler:
 
     def test_reports_pixi_backend(self):
         """The frontend needs the backend name, plus no_sandbox for compat."""
-        assert self._get("pixi") == {"no_sandbox": False, "sandbox": "pixi"}
+        assert self._get("pixi") == {
+            "no_sandbox": False,
+            "sandbox": "pixi",
+            "transport": "websocket",
+            "native_editor": False,
+        }
 
     def test_reports_uv_backend(self):
-        assert self._get("uv") == {"no_sandbox": False, "sandbox": "uv"}
+        assert self._get("uv") == {
+            "no_sandbox": False,
+            "sandbox": "uv",
+            "transport": "websocket",
+            "native_editor": False,
+        }
 
     def test_reports_disabled_sandbox(self):
-        assert self._get(None) == {"no_sandbox": True, "sandbox": None}
+        assert self._get(None) == {
+            "no_sandbox": True,
+            "sandbox": None,
+            "transport": "websocket",
+            "native_editor": False,
+        }
+
+    def test_reports_server_native_editor_setting(self):
+        from traitlets.config import Config
+
+        from marimo_jupyter_extension.handlers import ConfigHandler
+
+        config = Config()
+        config.MarimoProxyConfig.native_editor = True
+        server = SimpleNamespace(config=config, base_url="/user/test/")
+        handler = _make_handler(ConfigHandler)
+        with patch(
+            "marimo_jupyter_extension.config._running_server",
+            return_value=server,
+        ):
+            _run(handler, "get")
+
+        assert handler.finish.call_args.args[0]["native_editor"] is True
 
 
 class TestConvertHandler:
@@ -995,20 +1027,23 @@ class TestCreateStubHandler:
     """
 
     def _build(self, body, settings=None, root_dir=None):
+        from jupyter_server.auth.authorizer import AllowAllAuthorizer
         from jupyter_server.services.contents.filemanager import (
             FileContentsManager,
         )
 
         from marimo_jupyter_extension.handlers import CreateStubHandler
 
-        settings = dict(settings or {})
+        settings = {"authorizer": AllowAllAuthorizer(), **(settings or {})}
         if root_dir is not None:
             settings["contents_manager"] = FileContentsManager(
                 root_dir=root_dir
             )
         app = SimpleNamespace(settings=settings)
         handler = _make_handler(CreateStubHandler, application=app)
-        handler.request = SimpleNamespace(body=json.dumps(body).encode())
+        handler.request = SimpleNamespace(
+            method="POST", body=json.dumps(body).encode()
+        )
         return handler
 
     def test_writes_default_boilerplate_when_no_template(self):
@@ -1025,7 +1060,111 @@ class TestCreateStubHandler:
             assert "import marimo" in content
             assert "__generated_with" in content
             assert 'app = marimo.App(width="medium")' in content
+            assert "@app.cell" not in content
             assert 'if __name__ == "__main__":' in content
+
+    def test_native_launcher_picks_unique_names_and_keeps_existing_files(
+        self, tmp_path
+    ):
+        from jupyter_server.services.contents.filemanager import (
+            AsyncFileContentsManager,
+        )
+
+        source = tmp_path / "untitled_mo.py"
+        source.write_text("my existing notebook")
+        request = {"path": source.name, "autoName": True, "newFile": True}
+        manager = AsyncFileContentsManager(root_dir=str(tmp_path))
+        first, second = (
+            self._build(request, settings={"contents_manager": manager})
+            for _ in range(2)
+        )
+
+        async def launch():
+            await asyncio.gather(first.post(), second.post())
+
+        asyncio.run(launch())
+        paths = {
+            handler.finish.call_args.args[0]["path"]
+            for handler in (first, second)
+        }
+        assert paths == {"untitled1_mo.py", "untitled2_mo.py"}
+        assert all(
+            "@app.cell" in (tmp_path / path).read_text() for path in paths
+        )
+        assert source.read_text() == "my existing notebook"
+
+    def test_explicit_native_name_preserves_existing_file(self, tmp_path):
+        source = tmp_path / "my_mo.py"
+        source.write_text("original")
+        handler = self._build(
+            {"path": source.name, "newFile": True}, root_dir=str(tmp_path)
+        )
+        _run(handler, "post")
+        handler.set_status.assert_called_once_with(409)
+        assert source.read_text() == "original"
+
+    @pytest.mark.parametrize("async_manager", [False, True])
+    def test_exclusive_create_runs_contents_manager_hooks(
+        self, tmp_path, async_manager
+    ):
+        from jupyter_server.services.contents.filemanager import (
+            AsyncFileContentsManager,
+            FileContentsManager,
+        )
+        from tornado.web import HTTPError
+
+        from marimo_jupyter_extension.handlers import _create_notebook_file
+
+        manager_cls = (
+            AsyncFileContentsManager if async_manager else FileContentsManager
+        )
+        manager = manager_cls(root_dir=str(tmp_path))
+        path = "notebook.py"
+        destination = tmp_path / path
+
+        def check_source(model, path, **kwargs):
+            if model["content"] == "rejected":
+                raise HTTPError(403, "Rejected by pre-save hook")
+            model["content"] += f"# created {path}\n"
+
+        manager.pre_save_hook = check_source
+        manager.post_save_hook = MagicMock()
+        with pytest.raises(HTTPError, match="403"):
+            asyncio.run(_create_notebook_file(manager, path, "rejected"))
+        assert not destination.exists()
+        manager.post_save_hook.assert_not_called()
+
+        result = asyncio.run(_create_notebook_file(manager, path, "source\n"))
+        assert result == path
+        assert destination.read_text() == "source\n# created notebook.py\n"
+        post = manager.post_save_hook.call_args.kwargs
+        assert post["contents_manager"] is manager
+        assert post["model"]["path"] == path
+        assert post["os_path"] == str(destination)
+
+    def test_rejected_create_keeps_replacement(self, tmp_path):
+        from jupyter_server.services.contents.filemanager import (
+            FileContentsManager,
+        )
+        from tornado.web import HTTPError
+
+        from marimo_jupyter_extension.handlers import _create_notebook_file
+
+        destination = tmp_path / "notebook.py"
+        replacement = tmp_path / "replacement.py"
+        replacement.write_text("other writer")
+
+        def replace_then_reject(**kwargs):
+            replacement.replace(destination)
+            raise HTTPError(403, "Rejected by pre-save hook")
+
+        manager = FileContentsManager(root_dir=str(tmp_path))
+        manager.pre_save_hook = replace_then_reject
+        with pytest.raises(HTTPError, match="403"):
+            asyncio.run(
+                _create_notebook_file(manager, destination.name, "new")
+            )
+        assert destination.read_text() == "other writer"
 
     def test_uses_cached_template_verbatim(self):
         from marimo_jupyter_extension.handlers import _DEFAULT_FILE_SETTING
@@ -1081,15 +1220,19 @@ class TestCreateStubHandler:
             assert '"0.0.0-template"' in content
             assert "9.9.9" not in content
 
-    def test_pep723_header_prepended_to_cached_template(self):
+    @pytest.mark.parametrize("new_file", [False, True])
+    def test_pep723_header_prepended_to_cached_template(self, new_file):
         from marimo_jupyter_extension.handlers import _DEFAULT_FILE_SETTING
 
         template = "import marimo\napp = marimo.App()\n"
         with tempfile.TemporaryDirectory() as tmpdir:
-            stub_path = Path(tmpdir) / "out.py"
+            folder = Path(tmpdir) / "survey"
+            folder.mkdir()
+            stub_path = folder / "out.py"
             handler = self._build(
                 {
-                    "path": "out.py",
+                    "path": "survey/out.py",
+                    "newFile": new_file,
                     "venv": "/srv/envs/proj",
                 },
                 settings={_DEFAULT_FILE_SETTING: template},

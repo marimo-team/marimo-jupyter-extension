@@ -7,13 +7,15 @@ import re
 import signal
 import tempfile
 from collections.abc import MutableMapping
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from string import Template
 from typing import Any
 
 import tomlkit
 from jupyter_core.utils import ensure_async
+from jupyter_server.auth.decorator import authorized
 from jupyter_server.base.handlers import JupyterHandler
+from jupyter_server.services.contents.filemanager import FileContentsManager
 from jupyter_server.utils import url_path_join
 from tornado import web
 from tornado.ioloop import IOLoop
@@ -245,7 +247,7 @@ class ConfigHandler(JupyterHandler):
         """Return extension configuration.
 
         GET /marimo-tools/config
-        Response: {"no_sandbox": bool, "sandbox": "uv" | "pixi" | null}
+        Response includes sandbox settings, transport, and editor selection.
 
         `no_sandbox` is kept for older frontends; it equals
         `sandbox is None`.
@@ -254,8 +256,115 @@ class ConfigHandler(JupyterHandler):
 
         config = get_config()
         self.finish(
-            {"no_sandbox": config.no_sandbox, "sandbox": config.sandbox}
+            {
+                "no_sandbox": config.no_sandbox,
+                "sandbox": config.sandbox,
+                "transport": config.transport,
+                "native_editor": config.native_editor,
+            }
         )
+
+
+async def _create_notebook_file(
+    manager, path: str, content: str, *, auto_name: bool = False
+) -> str:
+    """Reserve a new name and save through the configured contents manager."""
+    api_path = PurePosixPath(path)
+    if (
+        api_path.suffix != ".py"
+        or api_path.is_absolute()
+        or ".." in api_path.parts
+        or any(char in path for char in ("\\", "\0", ":"))
+    ):
+        raise web.HTTPError(400, "Expected a relative Python notebook path")
+    if not isinstance(manager, FileContentsManager):
+        raise web.HTTPError(
+            501,
+            "Creating a new notebook requires a filesystem contents manager",
+        )
+    if not manager.allow_hidden and (
+        any(part.startswith(".") for part in api_path.parts)
+        or await ensure_async(manager.is_hidden(str(api_path.parent)))
+    ):
+        raise web.HTTPError(404, "Notebook destination not found")
+
+    index = 0
+    while True:
+        destination = Path(manager._get_os_path(str(api_path)))
+        if not destination.parent.resolve().is_relative_to(
+            Path(manager.root_dir).resolve()
+        ):
+            raise web.HTTPError(404, "Notebook destination not found")
+        try:
+            reservation = destination.open("xb")
+            break
+        except FileExistsError:
+            if not auto_name:
+                raise web.HTTPError(409, "The destination already exists")
+            index += 1
+            api_path = api_path.with_name(f"untitled{index}_mo.py")
+
+    path = str(api_path)
+    with reservation:
+        try:
+            await ensure_async(
+                manager.save(
+                    {"type": "file", "format": "text", "content": content},
+                    path,
+                )
+            )
+        except BaseException:
+            # A hook or another writer may already have replaced the path.
+            try:
+                if os.path.samestat(
+                    os.fstat(reservation.fileno()), destination.lstat()
+                ):
+                    reservation.close()
+                    destination.unlink()
+            except FileNotFoundError:
+                pass
+            raise
+    return path
+
+
+class WriteNotebookCopyHandler(JupyterHandler):
+    """Write a serialized snapshot to a new file in the Jupyter workspace."""
+
+    auth_resource = "contents"
+
+    @web.authenticated
+    @authorized
+    async def post(self):
+        try:
+            data = self.get_json_body()
+            if not isinstance(data, dict):
+                raise web.HTTPError(400, "Expected a JSON object")
+            path, content = data.get("path"), data.get("content")
+            if not isinstance(path, str) or not isinstance(content, str):
+                raise web.HTTPError(
+                    400, "Expected a path and serialized content"
+                )
+            if not _has_marimo_app_markers(content):
+                raise web.HTTPError(
+                    400, "Expected a serialized marimo notebook"
+                )
+
+            path = await _create_notebook_file(
+                self.contents_manager, path, content
+            )
+        except (FileNotFoundError, PermissionError, IsADirectoryError):
+            self.set_status(400)
+            self.finish(
+                {"success": False, "error": "Cannot write to the destination"}
+            )
+            return
+        except web.HTTPError as exc:
+            self.set_status(exc.status_code)
+            self.finish({"success": False, "error": exc.get_message()})
+            return
+
+        self.set_status(201)
+        self.finish({"success": True, "path": path})
 
 
 def _kill_kernel_inspection_process(
@@ -372,12 +481,17 @@ class ResolveKernelEnvironmentHandler(JupyterHandler):
 class CreateStubHandler(JupyterHandler):
     """Handler for creating marimo notebook stub files."""
 
+    auth_resource = "contents"
+
     @web.authenticated
+    @authorized
     async def post(self):
         """Create a marimo notebook stub with PEP 723 metadata.
 
         POST /marimo-tools/create-stub
         Body: {"path": "notebook.py", "venv": "/environment/prefix"}
+        newFile requests exclusive creation. autoName selects the next free
+        untitled filename on collision.
         """
         data = json.loads(self.request.body)
         path = data.get("path")
@@ -444,24 +558,32 @@ class CreateStubHandler(JupyterHandler):
                     'app = marimo.App(width="medium")',
                     "",
                     "",
-                    'if __name__ == "__main__":',
-                    "    app.run()",
                 ]
             )
+            if data.get("newFile"):
+                # The native launcher needs an editable cell on first open.
+                lines.extend(["@app.cell", "def _():", "    return", "", ""])
+            lines.extend(['if __name__ == "__main__":', "    app.run()"])
         lines.append("")
         content = "\n".join(lines)
 
-        # `path` is relative to the file-browser root. Save through the
-        # contents manager so it resolves against `ServerApp.root_dir`
-        # rather than the process CWD (they differ under JupyterHub when
-        # `Spawner.notebook_dir` is set) and rejects escapes from root.
+        # Resolve paths relative to Jupyter’s contents root, which can differ
+        # from the working directory on JupyterHub.
         try:
-            await ensure_async(
-                self.contents_manager.save(
-                    {"type": "file", "format": "text", "content": content},
+            if data.get("newFile"):
+                path = await _create_notebook_file(
+                    self.contents_manager,
                     path,
+                    content,
+                    auto_name=data.get("autoName") is True,
                 )
-            )
+            else:
+                await ensure_async(
+                    self.contents_manager.save(
+                        {"type": "file", "format": "text", "content": content},
+                        path,
+                    )
+                )
             self.finish({"success": True, "path": path})
         except web.HTTPError as e:
             self.set_status(e.status_code)
@@ -933,6 +1055,10 @@ def _load_jupyter_server_extension(server_app):
                 ResolveKernelEnvironmentHandler,
             ),
             (url_path_join(base_url, "marimo-tools/config"), ConfigHandler),
+            (
+                url_path_join(base_url, "marimo-tools/write-notebook-copy"),
+                WriteNotebookCopyHandler,
+            ),
         ],
     )
     IOLoop.current().spawn_callback(_proc_watcher_loop, server_app)

@@ -11,7 +11,7 @@ import shutil
 
 from .config import Config, SandboxBackend, get_config
 from .executable import get_marimo_command, get_pixi_path
-from .version_info import check_pixi_marimo_version
+from .version_info import check_marimo_version
 
 __version__ = "0.5.1"
 __all__ = ["setup_marimoserver"]
@@ -28,8 +28,15 @@ def setup_marimoserver():
 
     # Get marimo command based on config
     marimo_cmd = get_marimo_command(config)
-    if config.sandbox == "pixi" and not config.uvx_path:
-        check_pixi_marimo_version(marimo_cmd)
+    if not config.uvx_path:
+        check_marimo_version(marimo_cmd)
+
+    workspace = []
+    if config.root_dir:
+        # JupyterHub can set the Contents root without changing the
+        # single-user server's working directory. Escape literal braces
+        # because server-proxy formats the command to fill in its port.
+        workspace.append(config.root_dir.replace("{", "{{").replace("}", "}}"))
 
     return {
         "command": [
@@ -64,6 +71,7 @@ def setup_marimoserver():
                 if config.session_ttl is not None
                 else []
             ),
+            *workspace,
         ],
         "environment": _environment(config),
         "timeout": config.timeout,
@@ -85,10 +93,8 @@ def setup_marimoserver():
 def _sandbox_args(sandbox: SandboxBackend | None) -> list[str]:
     """CLI arguments selecting marimo's sandbox backend.
 
-    The uv backend is spelled as a bare `--sandbox`, which marimo releases
-    without a backend choice (<= 0.23.x) accept and newer releases normalize
-    to `--sandbox=uv`. pixi uses the `=` form: `--sandbox pixi` would be
-    ambiguous with the positional notebook NAME argument.
+    A bare `--sandbox` selects uv. Use `=` for named backends to avoid
+    ambiguity with the positional notebook name.
     """
     if sandbox is None:
         return []
@@ -102,9 +108,17 @@ def _environment(config: Config) -> dict[str, str]:
 
     jupyter-server-proxy merges this into a copy of the server's environment.
     """
-    environment = {"MARIMO_SERVER_TRANSPORT": config.transport}
+    # Keep the companion importable in the proxy's marimo environment
+    # without exposing Jupyter's other site-packages to that interpreter.
+    adapter = os.path.join(os.path.dirname(__file__), "host_adapter")
+    pythonpath = os.environ.get("PYTHONPATH")
+    environment = {
+        "MARIMO_SERVER_TRANSPORT": config.transport,
+        "PYTHONPATH": (
+            os.pathsep.join((adapter, pythonpath)) if pythonpath else adapter
+        ),
+    }
     if config.sandbox is not None:
-        # NB. sandboxing does not work in marimo 0.25.1
         environment["MARIMO_SANDBOX_AUTO"] = "1"
     if config.sandbox != "pixi":
         return environment

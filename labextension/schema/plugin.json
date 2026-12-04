@@ -3,5 +3,191 @@
   "description": "Settings for the Marimo JupyterLab extension",
   "type": "object",
   "properties": {},
-  "additionalProperties": false
+  "additionalProperties": false,
+  "jupyter.lab.shortcuts": [
+    {
+      "command": "marimo:run-cell",
+      "keys": ["Accel Enter"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-editMode .jp-InputArea-editor"
+    },
+    {
+      "command": "marimo:run-cell",
+      "keys": [],
+      "macKeys": ["Ctrl Enter"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-editMode .jp-InputArea-editor"
+    },
+    {
+      "command": "marimo:run-cell",
+      "keys": ["Accel Enter"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:run-cell",
+      "keys": [],
+      "macKeys": ["Ctrl Enter"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:run-and-advance",
+      "keys": ["Shift Enter"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-editMode .jp-InputArea-editor"
+    },
+    {
+      "command": "marimo:run-and-advance",
+      "keys": ["Shift Enter"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:run-and-insert",
+      "keys": ["Alt Enter"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-editMode .jp-InputArea-editor"
+    },
+    {
+      "command": "marimo:run-and-insert",
+      "keys": ["Alt Enter"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:edit-mode",
+      "keys": ["Enter"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:select-next",
+      "keys": ["ArrowDown"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:select-next",
+      "keys": ["J"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:select-previous",
+      "keys": ["ArrowUp"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:select-previous",
+      "keys": ["K"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:extend-next",
+      "keys": ["Shift ArrowDown"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:extend-previous",
+      "keys": ["Shift ArrowUp"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:insert-above",
+      "keys": ["A"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:insert-below",
+      "keys": ["B"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:delete-cell",
+      "keys": ["D", "D"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:cut-cell",
+      "keys": ["X"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:copy-cell",
+      "keys": ["C"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:paste-cell",
+      "keys": ["V"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:move-up",
+      "keys": ["Ctrl Shift ArrowUp"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:move-down",
+      "keys": ["Ctrl Shift ArrowDown"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-commandMode .jp-Cell:focus"
+    },
+    {
+      "command": "marimo:command-mode",
+      "keys": ["Escape"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-editMode .jp-InputArea-editor"
+    },
+    {
+      "command": "marimo:command-mode",
+      "keys": ["Ctrl M"],
+      "selector": ".jp-Notebook.jp-MarimoNotebook.jp-mod-editMode .jp-InputArea-editor"
+    }
+  ],
+  "jupyter.lab.menus": {
+    "context": [
+      {
+        "command": "marimo:run-cell",
+        "selector": ".jp-MarimoNotebook .jp-Cell",
+        "rank": 10
+      },
+      {
+        "command": "marimo:cell-details",
+        "selector": ".jp-MarimoNotebook .jp-Cell",
+        "rank": 11
+      },
+      {
+        "command": "marimo:rename-cell",
+        "selector": ".jp-MarimoNotebook .jp-Cell",
+        "rank": 12
+      },
+      {
+        "command": "marimo:toggle-disabled",
+        "selector": ".jp-MarimoNotebook .jp-Cell",
+        "rank": 13
+      },
+      {
+        "command": "marimo:toggle-hidden",
+        "selector": ".jp-MarimoNotebook .jp-Cell",
+        "rank": 14
+      }
+    ],
+    "main": [
+      {
+        "id": "jp-mainmenu-view",
+        "items": [
+          {
+            "command": "marimo:open-app-view",
+            "rank": 9
+          }
+        ]
+      },
+      {
+        "id": "jp-mainmenu-run",
+        "items": [
+          {
+            "command": "marimo:run-and-advance",
+            "rank": 20
+          },
+          {
+            "command": "marimo:run-cell",
+            "rank": 21
+          },
+          {
+            "command": "marimo:run-all",
+            "rank": 22
+          }
+        ]
+      }
+    ]
+  }
 }

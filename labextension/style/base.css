@@ -304,3 +304,87 @@
   border-color: var(--jp-success-color1);
   color: var(--jp-success-color1);
 }
+
+.jp-MarimoNative {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--jp-layout-color0);
+}
+
+.jp-MarimoNative > .jp-MarimoNotebook,
+.jp-MarimoNative > .jp-IFrame {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.jp-MarimoNative-status,
+.jp-MarimoNative-cellType {
+  display: flex;
+  align-items: center;
+  padding-inline: 8px;
+  white-space: nowrap;
+  color: var(--jp-ui-font-color1);
+  font: var(--jp-ui-font-size1) var(--jp-ui-font-family);
+}
+
+.jp-MarimoNative-status {
+  gap: 6px;
+}
+.jp-MarimoNative-status svg {
+  fill: var(--jp-ui-font-color1);
+}
+.jp-MarimoNative-reader {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 12px;
+  border-bottom: var(--jp-border-width) solid var(--jp-border-color2);
+  background: var(--jp-layout-color1);
+  color: var(--jp-ui-font-color1);
+  font: var(--jp-ui-font-size1) var(--jp-ui-font-family);
+}
+.jp-MarimoNative-appNotice {
+  padding: 4px 12px;
+  background: var(--jp-layout-color1);
+  color: var(--jp-ui-font-color1);
+  font: var(--jp-ui-font-size1) var(--jp-ui-font-family);
+}
+.jp-MarimoNative-banner,
+.jp-MarimoNative-conflicts {
+  flex: none;
+  padding: 4px 12px;
+  color: var(--jp-error-color1);
+}
+.jp-MarimoNative-cell:not(.jp-mod-active) .jp-MarimoNative-cellTools,
+.jp-MarimoNotebook.jp-mod-editMode .jp-MarimoNative-cellTools {
+  display: none;
+}
+.jp-MarimoNative-cellTools .jp-ToolbarButton button.jp-ToolbarButtonComponent {
+  display: block;
+}
+.jp-MarimoNotebook
+  .jp-Cell[data-marimo-status="Running"]
+  .jp-Cell-inputCollapser {
+  background-color: var(--jp-success-color1);
+}
+.jp-MarimoNotebook
+  .jp-Cell[data-marimo-status="Local edits"]
+  .jp-Cell-inputCollapser,
+.jp-MarimoNotebook
+  .jp-Cell[data-marimo-status="Outdated output"]
+  .jp-Cell-inputCollapser {
+  background-color: var(--jp-warn-color1);
+}
+.jp-MarimoNotebook
+  .jp-Cell[data-marimo-status="Error"]
+  .jp-Cell-inputCollapser {
+  background-color: var(--jp-error-color1);
+}
+.jp-MarimoNotebook
+  .jp-Cell[data-marimo-status="Retained output"]
+  .jp-Cell-inputCollapser {
+  background-color: var(--jp-ui-font-color2);
+}

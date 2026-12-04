@@ -1,5 +1,9 @@
 nodeLinker: hoisted
 
+# Keep the builder's license extractor compatible with webpack's shared modules.
+overrides:
+  webpack: 5.105.4
+
 allowBuilds:
   '@biomejs/biome': false
   '@fortawesome/fontawesome-free': false

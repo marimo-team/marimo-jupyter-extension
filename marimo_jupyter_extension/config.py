@@ -57,6 +57,7 @@ class MarimoProxyConfig(Configurable):
         c.MarimoProxyConfig.sandbox = "pixi"  # or "uv" (default), or None
         c.MarimoProxyConfig.timeout = 120
         c.MarimoProxyConfig.debug = True
+        c.MarimoProxyConfig.native_editor = True
     """
 
     marimo_path = Unicode(
@@ -105,7 +106,7 @@ class MarimoProxyConfig(Configurable):
         help=(
             "Sandbox backend for per-notebook environments from PEP 723 "
             "metadata. 'uv' is the default. 'pixi' creates conda script "
-            "environments and requires pixi>=0.80 and marimo>=0.25.0. "
+            "environments and requires pixi>=0.80 and marimo>=0.26.0. "
             "None disables sandboxing."
         ),
     ).tag(config=True)
@@ -178,6 +179,11 @@ class MarimoProxyConfig(Configurable):
             "(the default) or 'sse'. Use 'sse' for deployments behind a proxy "
             "that doesn't handle WebSockets, e.g. AWS SageMaker."
         ),
+    ).tag(config=True)
+
+    native_editor = Bool(
+        default_value=False,
+        help="Use the native JupyterLab editor (beta) by default.",
     ).tag(config=True)
 
     default_file = Unicode(
@@ -278,6 +284,8 @@ class Config:
     session_ttl: int | None = None
     transport: str = "websocket"
     default_file: str | None = None
+    root_dir: str | None = None
+    native_editor: bool = False
 
     @property
     def no_sandbox(self) -> bool:
@@ -332,7 +340,9 @@ def get_config(traitlets_config: MarimoProxyConfig | None = None) -> Config:
         idle_timeout=cfg.idle_timeout,
         session_ttl=cfg.session_ttl,
         transport=cfg.transport,
+        native_editor=cfg.native_editor,
         default_file=cfg.default_file,
+        root_dir=getattr(app, "root_dir", None),
     )
 
 

@@ -179,6 +179,7 @@ node_modules/
 
 # TypeScript build output
 labextension/lib/
+labextension/renderer/generated/
 tsconfig.tsbuildinfo
 
 # JupyterLab extension build output

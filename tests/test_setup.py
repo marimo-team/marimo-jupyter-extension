@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -39,6 +40,24 @@ class TestSetupMarimoserver:
         result = setup_marimoserver()
 
         assert "edit" in result["command"]
+
+    def test_marimo_uses_jupyter_workspace_root(
+        self, clean_env, mock_marimo_in_path, tmp_path
+    ):
+        from traitlets.config import Config
+
+        from marimo_jupyter_extension import setup_marimoserver
+
+        root = tmp_path / "workspace {root}"
+        root.mkdir()
+        app = SimpleNamespace(
+            root_dir=str(root), base_url="/user/example/", config=Config()
+        )
+        with patch(
+            "marimo_jupyter_extension.config._running_server", return_value=app
+        ):
+            result = setup_marimoserver()
+        assert result["command"][-1].format(port=2718) == str(root)
 
     def test_command_includes_port_placeholder(
         self, clean_env, mock_marimo_in_path
@@ -282,7 +301,7 @@ class TestPixiSandbox:
             ("explicit", "0.24.2"),
             ("path", "0.24.2"),
             ("common", "0.24.2"),
-            ("explicit", "0.25.0rc1"),
+            ("explicit", "0.26.0rc1"),
         ],
     )
     def test_rejects_old_marimo(
@@ -314,11 +333,11 @@ class TestPixiSandbox:
         message = str(exc_info.value)
         assert str(marimo) in message
         assert f"Detected {version}" in message
-        assert "Pixi sandboxing requires marimo>=0.25.0" in message
-        assert 'uv pip install --upgrade "marimo[sandbox]>=0.25.0"' in message
+        assert "The Jupyter extension requires marimo>=0.26.0" in message
+        assert 'uv pip install --upgrade "marimo[sandbox]>=0.26.0"' in message
         assert "MarimoProxyConfig.uvx_path" in message
 
-    @pytest.mark.parametrize("version", ["0.25.0", "0.25.0+local", "0.100.0"])
+    @pytest.mark.parametrize("version", ["0.26.0", "0.26.0+local", "0.100.0"])
     def test_accepts_supported_marimo(
         self, clean_env, temp_bin_dir, temp_pixi_path, version
     ):
@@ -332,26 +351,22 @@ class TestPixiSandbox:
         assert "--sandbox=pixi" in result["command"]
 
     @pytest.mark.parametrize("sandbox", ["uv", None])
-    def test_other_backends_do_not_probe_marimo_version(
-        self, clean_env, sandbox
+    def test_other_backends_require_host_protocol(
+        self, clean_env, sandbox, temp_bin_dir
     ):
         from marimo_jupyter_extension.config import Config
 
+        marimo = Path(temp_bin_dir) / "marimo"
+        marimo.write_text("#!/bin/sh\necho 'marimo 0.25.2'\n")
         config = Config(
-            marimo_path="/opt/bin/marimo",
+            marimo_path=str(marimo),
             uvx_path=None,
             timeout=60,
             base_url="/marimo",
             sandbox=sandbox,
         )
-        with patch(
-            "marimo_jupyter_extension.version_info.subprocess.run"
-        ) as run:
-            result = self._setup(config)
-
-        run.assert_not_called()
-        assert result["command"][0] == "/opt/bin/marimo"
-        assert ("--sandbox" in result["command"]) == (sandbox == "uv")
+        with pytest.raises(RuntimeError, match="requires marimo>=0.26.0"):
+            self._setup(config)
 
     def test_uvx_enforces_minimum_without_probing_marimo(
         self, clean_env, temp_pixi_path
@@ -374,7 +389,7 @@ class TestPixiSandbox:
         run.assert_not_called()
         assert result["command"][:2] == [
             "/opt/bin/uvx",
-            "marimo[sandbox]>=0.25.0",
+            "marimo[sandbox]>=0.26.0",
         ]
         assert "--sandbox=pixi" in result["command"]
 
