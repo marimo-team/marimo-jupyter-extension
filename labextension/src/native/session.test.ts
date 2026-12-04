@@ -199,7 +199,7 @@ function json(value: unknown, status = 200): Response {
 
 beforeEach(() => {
   connection.capabilities.mockImplementation(() =>
-    Promise.resolve(json({ version: 2 })),
+    Promise.resolve(json({ version: 3 })),
   );
   const storage = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -451,18 +451,20 @@ describe('native notebook session', () => {
           }),
       )
       .mockResolvedValueOnce(json(draft(3, 'a = 3')))
-      .mockResolvedValueOnce(json({ document: doc(3, 'doc-3'), cells: {} }));
+      .mockResolvedValueOnce(
+        json({ document: doc(3, 'doc-3'), content: 'new file' }),
+      );
 
     session.setCode('c1', 'a = 2');
     await vi.advanceTimersByTimeAsync(400);
     expect(connection.fetch).toHaveBeenCalledOnce();
     session.setCode('c1', 'a = 3');
-    const saving = session.save();
+    const saving = session.save('original file');
     await vi.advanceTimersByTimeAsync(400);
     expect(connection.fetch).toHaveBeenCalledOnce();
 
     accept(json(draft(2, 'a = 2')));
-    await saving;
+    expect(await saving).toBe('new file');
     await vi.advanceTimersByTimeAsync(1000);
     expect(connection.fetch).toHaveBeenCalledTimes(3);
     const [, edit, save] = connection.fetch.mock.calls;
@@ -470,9 +472,26 @@ describe('native notebook session', () => {
       base_etag: 'c1-2',
       cell: { code: 'a = 3' },
     });
-    expect(save[1].headers.get('If-Match')).toBe('doc-3');
+    expect(JSON.parse(save[1].body)).toMatchObject({
+      etag: 'doc-3',
+      expectedContent: 'original file',
+    });
     expect(session.state.cells.get('c1')?.code).toBe('a = 3');
     expect(session.dirty).toBe(false);
+  });
+
+  it('reuses the conditional save receipt when its response is lost', async () => {
+    const { session } = await connectedSession();
+    connection.fetch
+      .mockRejectedValueOnce(new connection.NetworkError('lost response'))
+      .mockResolvedValueOnce(json({ document: doc(1), content: 'saved' }));
+    await expect(session.save('previous')).resolves.toBe('saved');
+    const [first, retry] = connection.fetch.mock.calls;
+    expect(JSON.parse(first[1].body)).toMatchObject({
+      expectedContent: 'previous',
+      requestId: expect.any(String),
+    });
+    expect(retry[1].body).toBe(first[1].body);
   });
 
   it('keeps a flush pending until the complete streamed revision follows its receipt', async () => {
@@ -662,14 +681,14 @@ describe('native notebook session', () => {
             finish = resolve;
           }),
       );
-    const saving = session.save();
+    const saving = session.save('original file');
     await vi.waitFor(() => expect(connection.fetch).toHaveBeenCalledTimes(2));
     session.setCode('c1', 'a = 3');
-    finish(json({ document: doc(2, 'doc-2'), cells: {} }));
+    finish(json({ document: doc(2, 'doc-2'), content: 'updated file' }));
     await saving;
     expect(session.code('c1')).toBe('a = 3');
     expect(session.dirty).toBe(true);
-    expect(connection.fetch.mock.calls[1][1].headers.get('If-Match')).toBe(
+    expect(JSON.parse(connection.fetch.mock.calls[1][1].body).etag).toBe(
       'doc-2',
     );
   });
@@ -862,7 +881,7 @@ describe('native notebook session', () => {
   it.each([
     new Response(null, { status: 404 }),
     new Response(null, { status: 426 }),
-    json({ version: 1 }),
+    json({ version: 2 }),
   ])(
     'offers the standalone editor before attaching to an incompatible host',
     async (response) => {
@@ -929,6 +948,38 @@ describe('native notebook session', () => {
     socket.send('document', { document: doc(2) }, 'remote-edit');
     expect(session.dirty).toBe(false);
   });
+
+  it.each([true, false])(
+    'exports conflicted private source with editing permission %s',
+    async (edit) => {
+      const { session, socket } = await connectedSession();
+      session.setCode('c1', 'local = 2');
+      socket.send('marimo', {
+        marimo: {
+          op: 'consumer-capabilities',
+          consumer_capabilities: { edit, interact: true },
+        },
+      });
+      socket.send('cell', { cell: cell('c1', 'remote = 3', 2) });
+      socket.send('document', { document: doc(2) });
+      connection.fetch.mockResolvedValueOnce(
+        json({ content: 'serialized copy' }),
+      );
+
+      await expect(session.serializeCopy()).resolves.toBe('serialized copy');
+      expect(connection.fetch).toHaveBeenCalledOnce();
+      const [url, request] = connection.fetch.mock.calls[0];
+      expect(url).toBe(`${baseUrl}api/jupyter-extension/v1/document`);
+      expect(JSON.parse(request.body)).toEqual({
+        notebookId: 'n1',
+        runtimeId: 'runtime-1',
+        etag: 'doc-2',
+        drafts: { c1: 'local = 2' },
+      });
+      expect(session.state.cells.get('c1')?.code).toBe('remote = 3');
+      expect(session.draftCells.get('c1')).toBe('local = 2');
+    },
+  );
 
   it('shows the writer’s edits until takeover and keeps the reader’s private draft', async () => {
     const { session, socket } = await connectedSession();

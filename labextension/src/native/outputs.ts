@@ -26,10 +26,19 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 function needsMarimo(mimetype: string, value: unknown): boolean {
+  // mo.md() wraps its rendered HTML. Ordinary Markdown can contain examples
+  // of those same tags in code fences and must reach Lab's parser verbatim.
+  const renderedMarkdown =
+    mimetype === 'text/markdown' &&
+    typeof value === 'string' &&
+    value.startsWith('<span class="markdown ');
   return (
     mimetype.startsWith('application/vnd.marimo') ||
     mimetype.startsWith('application/vnd.vega') ||
-    (typeof value === 'string' && /<(?:marimo-|iframe\b)/i.test(value))
+    ((mimetype === 'text/html' || renderedMarkdown) &&
+      typeof value === 'string' &&
+      /<(?:marimo-|iframe\b)/i.test(value)) ||
+    (renderedMarkdown && value.includes('./@file/'))
   );
 }
 
@@ -79,10 +88,7 @@ export function displayOutput(
       continue;
     }
 
-    if (
-      typeof value === 'string' &&
-      (mime === 'text/html' || mime === 'text/markdown')
-    ) {
+    if (typeof value === 'string' && mime === 'text/html') {
       const math = value.replace(
         /<marimo-tex>\|\|([[(])([\s\S]*?)\|\|[\])]<\/marimo-tex>/g,
         (_match, delimiter: string, formula: string) =>

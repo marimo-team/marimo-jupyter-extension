@@ -13,7 +13,13 @@ import {
   TextModelFactory,
 } from '@jupyterlab/docregistry';
 import type { NotebookWidgetFactory } from '@jupyterlab/notebook';
-import type { IRenderMimeRegistry } from '@jupyterlab/rendermime';
+import {
+  type IRenderMime,
+  type IRenderMimeRegistry,
+  MimeModel,
+  RenderedMarkdown,
+  markdownRendererFactory,
+} from '@jupyterlab/rendermime';
 import {
   type Contents,
   type ContentsManager,
@@ -30,6 +36,16 @@ import { NativeSession } from './session';
 
 export const NATIVE_FACTORY = 'marimo (native)';
 const MODEL_NAME = 'marimo-native-document';
+
+class NotebookMarkdown extends RenderedMarkdown {
+  renderModel(model: IRenderMime.IMimeModel): Promise<void> {
+    // Live cells need trust for widgets. Markdown should still be sanitized
+    // by Lab after it has parsed links, code fences, and embedded HTML.
+    return super.renderModel(
+      new MimeModel({ data: model.data, metadata: model.metadata }),
+    );
+  }
+}
 
 export class NativeModelFactory extends TextModelFactory {
   constructor() {
@@ -145,6 +161,11 @@ export class DocumentSession {
     const restoreCheckpoint = context.restoreCheckpoint.bind(context);
     context.restoreCheckpoint = (checkpoint) =>
       this.serialize(async () => {
+        if (!context.canSave || context.path !== session.file) {
+          throw new Error(
+            'Connect as the editing client before restoring a checkpoint.',
+          );
+        }
         await restoreCheckpoint(checkpoint);
         await this.reload();
       });
@@ -240,7 +261,7 @@ export class DocumentSession {
     return actual.content;
   }
 
-  private async verifyFile(): Promise<string> {
+  private async verifyFile(): Promise<{ path: string; content: string }> {
     if (
       this.context.path !== this.session.file ||
       this.baseline === undefined
@@ -269,7 +290,8 @@ export class DocumentSession {
       if (
         saved?.revision !== 'saved' ||
         saved.etag !== document?.saved_etag ||
-        saved.content?.trim() !== actual.trim()
+        saved.content === null ||
+        (saved.content !== actual && `${saved.content}\n` !== actual)
       ) {
         throw new Error(
           'The file changed on disk. Reload the saved file or use Save As to keep your edits.',
@@ -277,7 +299,7 @@ export class DocumentSession {
       }
       this.baseline = actual;
     }
-    return path;
+    return { path, content: actual };
   }
 
   private async persist(): Promise<void> {
@@ -287,9 +309,8 @@ export class DocumentSession {
     if (this.session.state.readOnly) {
       throw new Error('Take over editing before saving your local changes.');
     }
-    const path = await this.verifyFile();
-    await this.session.save();
-    this.baseline = await this.readFile(path);
+    const { content } = await this.verifyFile();
+    this.baseline = await this.session.save(content);
     this.context.model.fromString(this.baseline);
     this.onChange();
   }
@@ -310,18 +331,10 @@ export class DocumentSession {
   }
 
   private async writeCopy(path: string): Promise<void> {
-    await this.session.flush();
-    const { notebook, document, runtime } = this.session.state;
-    if (!notebook || !document) {
-      throw new Error('The marimo notebook is still connecting.');
-    }
-    const result = await this.session.requestEditor<{ content: string }>(
-      '/api/jupyter-extension/v1/document',
-      { notebookId: notebook.id, runtimeId: runtime?.id, etag: document.etag },
-    );
+    const content = await this.session.serializeCopy();
     await jupyterRequest('write-notebook-copy', {
       method: 'POST',
-      body: JSON.stringify({ path, content: result.content }),
+      body: JSON.stringify({ path, content }),
     });
     await this.services.refresh();
     await this.services.open(path);
@@ -329,7 +342,7 @@ export class DocumentSession {
 
   private rename(filename: string): Promise<void> {
     return this.serialize(async () => {
-      const oldPath = await this.verifyFile();
+      const { path: oldPath } = await this.verifyFile();
       const newPath = PathExt.join(PathExt.dirname(oldPath), filename);
       if (!newPath.endsWith('.py')) {
         throw new Error('marimo notebooks need a .py extension.');
@@ -423,6 +436,13 @@ export class NativeDocumentFactory extends ABCWidgetFactory<NativeDocumentWidget
     const rendermime = this.services.rendermime.clone({
       resolver: context.urlResolver,
     });
+    rendermime.addFactory(
+      {
+        ...markdownRendererFactory,
+        createRenderer: (options) => new NotebookMarkdown(options),
+      },
+      rendermime.getRank('text/markdown'),
+    );
     rendermime.addFactory(entry.rich.mimeFactory(), 0);
     const notebook = new NativeNotebook(
       entry.binding.session,

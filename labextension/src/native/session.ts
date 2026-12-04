@@ -6,6 +6,7 @@ import {
   type CellInput,
   type CellOutput,
   type DocumentEdit,
+  type DocumentOutput,
   type HostResult as Result,
   type NotebookBackend,
   NotebookClient,
@@ -285,7 +286,7 @@ export class NativeSession {
     const capabilities = response.ok
       ? object(await response.json().catch(() => undefined))
       : undefined;
-    if (capabilities?.version !== 2) {
+    if (capabilities?.version !== 3) {
       const editor = new URL(this.baseUrl);
       editor.searchParams.set('file', this.currentFile);
       throw new NativeCompatibilityError(editor.href);
@@ -433,6 +434,22 @@ export class NativeSession {
     return new Map([...this.drafts].map(([id, draft]) => [id, draft.code]));
   }
 
+  serializeCopy(): Promise<string> {
+    return this.enqueue(async () => {
+      const document = this.requireDocument();
+      const { content } = await this.requestEditor<{ content: string }>(
+        '/api/jupyter-extension/v1/document',
+        {
+          notebookId: document.notebook_id,
+          runtimeId: this.resources.runtime?.id,
+          etag: document.etag,
+          drafts: Object.fromEntries(this.draftCells),
+        },
+      );
+      return content;
+    });
+  }
+
   restoreDraftAsCell(id: string, afterId?: string): Promise<string> {
     return this.enqueue(async () => {
       const draft = this.drafts.get(id);
@@ -473,18 +490,35 @@ export class NativeSession {
     return this.enqueue(() => this.flushDrafts());
   }
 
-  save(decisions?: Readonly<Record<string, string>>): Promise<void> {
+  save(expectedContent: string): Promise<string> {
     return this.enqueue(async () => {
       await this.flushDrafts();
       const document = this.requireDocument();
-      const response = await this.mutation((client, options) =>
-        client.save({ ...options, ifMatch: document.etag, decisions }),
-      );
+      const body = {
+        notebookId: document.notebook_id,
+        runtimeId: this.resources.runtime?.id,
+        etag: document.etag,
+        expectedContent,
+        requestId: idempotencyKey(),
+      };
+      const submit = () =>
+        this.requestEditor<{ content: string; document: DocumentOutput }>(
+          '/api/jupyter-extension/v1/save',
+          body,
+        );
+      const response = await submit().catch((error: unknown) => {
+        if (!(error instanceof ServerConnection.NetworkError)) {
+          throw error;
+        }
+        this.requireClient();
+        return submit();
+      });
       await this.waitForState(
         () =>
           this.resources.document?.saved_etag === response.document.saved_etag,
         'marimo did not confirm the document save',
       );
+      return response.content;
     });
   }
 

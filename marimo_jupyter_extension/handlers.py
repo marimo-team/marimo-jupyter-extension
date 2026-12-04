@@ -265,23 +265,10 @@ class ConfigHandler(JupyterHandler):
         )
 
 
-def _write_copy(destination: Path, content: str) -> None:
-    """Publish the complete file and let the filesystem reject a collision."""
-    fd, temporary = tempfile.mkstemp(dir=destination.parent)
-    try:
-        with os.fdopen(fd, mode="w", encoding="utf-8", newline="") as stream:
-            stream.write(content)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.link(temporary, destination)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
-
-
 async def _create_notebook_file(
     manager, path: str, content: str, *, auto_name: bool = False
 ) -> str:
-    """Create a complete notebook without replacing another writer's file."""
+    """Reserve a new name and save through the configured contents manager."""
     api_path = PurePosixPath(path)
     if (
         api_path.suffix != ".py"
@@ -301,23 +288,43 @@ async def _create_notebook_file(
     ):
         raise web.HTTPError(404, "Notebook destination not found")
 
-    destination = Path(manager._get_os_path(str(api_path)))
-    if not destination.parent.resolve().is_relative_to(
-        Path(manager.root_dir).resolve()
-    ):
-        raise web.HTTPError(404, "Notebook destination not found")
-
     index = 0
     while True:
+        destination = Path(manager._get_os_path(str(api_path)))
+        if not destination.parent.resolve().is_relative_to(
+            Path(manager.root_dir).resolve()
+        ):
+            raise web.HTTPError(404, "Notebook destination not found")
         try:
-            await asyncio.to_thread(_write_copy, destination, content)
-            return str(api_path)
+            reservation = destination.open("xb")
+            break
         except FileExistsError:
             if not auto_name:
                 raise web.HTTPError(409, "The destination already exists")
             index += 1
             api_path = api_path.with_name(f"untitled{index}_mo.py")
-            destination = destination.with_name(api_path.name)
+
+    path = str(api_path)
+    with reservation:
+        try:
+            await ensure_async(
+                manager.save(
+                    {"type": "file", "format": "text", "content": content},
+                    path,
+                )
+            )
+        except BaseException:
+            # A hook or another writer may already have replaced the path.
+            try:
+                if os.path.samestat(
+                    os.fstat(reservation.fileno()), destination.lstat()
+                ):
+                    reservation.close()
+                    destination.unlink()
+            except FileNotFoundError:
+                pass
+            raise
+    return path
 
 
 class WriteNotebookCopyHandler(JupyterHandler):

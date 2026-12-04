@@ -1066,11 +1066,17 @@ class TestCreateStubHandler:
     def test_native_launcher_picks_unique_names_and_keeps_existing_files(
         self, tmp_path
     ):
+        from jupyter_server.services.contents.filemanager import (
+            AsyncFileContentsManager,
+        )
+
         source = tmp_path / "untitled_mo.py"
         source.write_text("my existing notebook")
         request = {"path": source.name, "autoName": True, "newFile": True}
+        manager = AsyncFileContentsManager(root_dir=str(tmp_path))
         first, second = (
-            self._build(request, root_dir=str(tmp_path)) for _ in range(2)
+            self._build(request, settings={"contents_manager": manager})
+            for _ in range(2)
         )
 
         async def launch():
@@ -1096,6 +1102,69 @@ class TestCreateStubHandler:
         _run(handler, "post")
         handler.set_status.assert_called_once_with(409)
         assert source.read_text() == "original"
+
+    @pytest.mark.parametrize("async_manager", [False, True])
+    def test_exclusive_create_runs_contents_manager_hooks(
+        self, tmp_path, async_manager
+    ):
+        from jupyter_server.services.contents.filemanager import (
+            AsyncFileContentsManager,
+            FileContentsManager,
+        )
+        from tornado.web import HTTPError
+
+        from marimo_jupyter_extension.handlers import _create_notebook_file
+
+        manager_cls = (
+            AsyncFileContentsManager if async_manager else FileContentsManager
+        )
+        manager = manager_cls(root_dir=str(tmp_path))
+        path = "notebook.py"
+        destination = tmp_path / path
+
+        def check_source(model, path, **kwargs):
+            if model["content"] == "rejected":
+                raise HTTPError(403, "Rejected by pre-save hook")
+            model["content"] += f"# created {path}\n"
+
+        manager.pre_save_hook = check_source
+        manager.post_save_hook = MagicMock()
+        with pytest.raises(HTTPError, match="403"):
+            asyncio.run(_create_notebook_file(manager, path, "rejected"))
+        assert not destination.exists()
+        manager.post_save_hook.assert_not_called()
+
+        result = asyncio.run(_create_notebook_file(manager, path, "source\n"))
+        assert result == path
+        assert destination.read_text() == "source\n# created notebook.py\n"
+        post = manager.post_save_hook.call_args.kwargs
+        assert post["contents_manager"] is manager
+        assert post["model"]["path"] == path
+        assert post["os_path"] == str(destination)
+
+    def test_rejected_create_keeps_replacement(self, tmp_path):
+        from jupyter_server.services.contents.filemanager import (
+            FileContentsManager,
+        )
+        from tornado.web import HTTPError
+
+        from marimo_jupyter_extension.handlers import _create_notebook_file
+
+        destination = tmp_path / "notebook.py"
+        replacement = tmp_path / "replacement.py"
+        replacement.write_text("other writer")
+
+        def replace_then_reject(**kwargs):
+            replacement.replace(destination)
+            raise HTTPError(403, "Rejected by pre-save hook")
+
+        manager = FileContentsManager(root_dir=str(tmp_path))
+        manager.pre_save_hook = replace_then_reject
+        with pytest.raises(HTTPError, match="403"):
+            asyncio.run(
+                _create_notebook_file(manager, destination.name, "new")
+            )
+        assert destination.read_text() == "other writer"
 
     def test_uses_cached_template_verbatim(self):
         from marimo_jupyter_extension.handlers import _DEFAULT_FILE_SETTING

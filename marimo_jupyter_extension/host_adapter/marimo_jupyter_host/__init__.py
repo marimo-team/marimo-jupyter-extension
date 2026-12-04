@@ -32,6 +32,10 @@ class DocumentRequest(
     runtime_id: str | None = None
 
 
+class CopyRequest(DocumentRequest):
+    drafts: dict[str, str] = msgspec.field(default_factory=dict)
+
+
 class AdapterError(Exception):
     def __init__(self, status: int, message: str):
         super().__init__(message)
@@ -101,10 +105,27 @@ class HostAdapter:
         if endpoint == "capabilities" and request.method == "GET":
             if state.host_context is None:
                 raise AdapterError(503, "The marimo host is starting")
-            return {"version": 2}
+            return {"version": 3}
+        if endpoint == "save" and request.method == "POST":
+            from .conditional_save import save
+
+            return await save(request, state)
         if request.method != "POST" or endpoint not in {"document", "revert"}:
             raise AdapterError(404, "Notebook operation not found")
 
+        if (
+            endpoint == "document"
+            and request.query_params.get("revision") != "saved"
+        ):
+            if not state.session_manager.should_send_code_to_frontend():
+                raise AdapterError(403, "Notebook source is unavailable")
+            copy = msgspec.json.decode(await request.body(), type=CopyRequest)
+            notebook, session = _attached_notebook(
+                state, copy.notebook_id, copy.runtime_id, require_edit=False
+            )
+            return await serialize_notebook(
+                notebook, session, copy.etag, copy.drafts
+            )
         action = msgspec.json.decode(
             await request.body(), type=DocumentRequest
         )
@@ -120,21 +141,23 @@ class HostAdapter:
         notebook, session = _attached_notebook(
             state, action.notebook_id, action.runtime_id
         )
-        if request.query_params.get("revision") == "saved":
-            # The shared writer also records the standalone editor's saves,
-            # even when the live document has moved on.
-            writer = session.app_file_manager.writer
-            with writer.lock:
-                return {
-                    "content": writer.last_content,
-                    "etag": notebook.saved_etag,
-                    "revision": "saved",
-                }
-        return await serialize_notebook(notebook, session, action.etag)
+        # The shared writer also records the standalone editor's saves,
+        # even when the live document has moved on.
+        writer = session.app_file_manager.writer
+        with writer.lock:
+            return {
+                "content": writer.last_content,
+                "etag": notebook.saved_etag,
+                "revision": "saved",
+            }
 
 
 def _attached_notebook(
-    state: AppState, notebook_id: str, runtime_id: str | None
+    state: AppState,
+    notebook_id: str,
+    runtime_id: str | None,
+    *,
+    require_edit: bool = True,
 ) -> tuple[Notebook, Session]:
     from marimo._core.protocol import RuntimeReady
 
@@ -143,7 +166,9 @@ def _attached_notebook(
     if session is None or session_id is None:
         raise AdapterError(409, "The notebook session has disconnected")
     consumer = session.room.get_consumer(session_id)
-    if consumer is None or not session.room.get_capabilities(consumer).edit:
+    if consumer is None:
+        raise AdapterError(403, "This connection is not attached")
+    if require_edit and not session.room.get_capabilities(consumer).edit:
         raise AdapterError(403, "This connection is read-only")
     notebook = state.notebook_for_session(session)
     if notebook is None or notebook.id != notebook_id:
@@ -159,18 +184,31 @@ def _attached_notebook(
     return notebook, session
 
 
-async def serialize_notebook(notebook: Notebook, session: Session, etag: str):
-    """Render a confirmed document without advancing its saved revision."""
+async def serialize_notebook(
+    notebook: Notebook, session: Session, etag: str, drafts: dict[str, str]
+):
+    """Render a confirmed revision with optional private drafts, in memory."""
+    from marimo._core.document import DocumentCell
     from marimo._server.host.document import to_notebook_cell
     from marimo._session.notebook.writer import NotebookWriter, cells_to_ir
 
     document = notebook.document
     if document.etag != etag:
-        raise AdapterError(412, "The notebook changed before Save As")
+        raise AdapterError(412, "The notebook changed before serialization")
     manager = session.app_file_manager
     source = Path(manager.filename) if manager.filename else None
+    # to_notebook_cell creates a detached copy, preserving names and flags.
+    pending = drafts.copy()
+    cells = [to_notebook_cell(cell) for cell in document]
+    for cell in cells:
+        cell.code = pending.pop(cell.id, cell.code)
+    # A remote deletion can leave a local draft without a live cell.
+    cells.extend(
+        to_notebook_cell(DocumentCell(id=cell_id, code=code))
+        for cell_id, code in pending.items()
+    )
     snapshot = cells_to_ir(
-        (to_notebook_cell(cell) for cell in document),
+        cells,
         manager.app.config.asdict(),
         header=manager.app._app._header,
     )
